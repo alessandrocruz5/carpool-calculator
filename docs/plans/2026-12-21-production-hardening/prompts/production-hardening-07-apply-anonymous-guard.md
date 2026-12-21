@@ -2,7 +2,7 @@
 type: prompt
 plan: "[[2026-12-21-production-hardening]]"
 id: 07
-unit: U5
+unit: SABAY-56
 status: todo
 model: sonnet
 effort: medium

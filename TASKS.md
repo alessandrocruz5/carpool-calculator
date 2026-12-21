@@ -7,9 +7,9 @@ Epic: — · Branch base: `develop` · plan: [[2026-12-21-production-hardening]]
 Restore sign-in in production and stop the outage causes recurring silently (admin-key fallback, fail-open
 rate limiter, loud health), patch the dependency/edge posture, and add a per-visitor private demo
 (anonymous sign-in → seeded group → hourly purge) with portfolio polish. Phase 0 (ops unblock) has no PR.
-U1–U5 are independent; U6 needs U3+U4+U5; U7 needs U5+U6; U8 last. Version bump decided at roll-up.
+SABAY-52–SABAY-56 are independent; SABAY-57 needs SABAY-54+SABAY-55+SABAY-56; SABAY-58 needs SABAY-56+SABAY-57; SABAY-59 last. Version bump decided at roll-up.
 
-- [ ] SABAY-52 — Restore prod: admin-key fallback, fail-open rate limiter, loud health · Fixed · plan: [[2026-12-21-production-hardening]] prompts: 01, 02 · depends: — · high-stakes (shared code, service role → code-guardian) · model: opus · effort high
+- [x] SABAY-52 — Restore prod: admin-key fallback, fail-open rate limiter, loud health · Fixed · plan: [[2026-12-21-production-hardening]] prompts: 01, 02 · depends: — · high-stakes (shared code, service role → code-guardian) · model: opus · effort high (merged 2026-12-21, PR #201) — `createAdminClient()` reads `SUPABASE_SECRET_KEY || SUPABASE_SERVICE_ROLE_KEY`; `/api/health` logs every 503 path; rate limiter fails open on store errors and timeouts (throttled `log.error`); plus `@playwright/test` → ^1.66.1 to fix e2e on the ubuntu-26.04 CI runner. Downstream: SABAY-53 edits `package.json`/`package-lock.json` too, so branch it from `develop` after this merge (lockfile now has Playwright 1.66.1); prompt 12 must document `SUPABASE_SECRET_KEY` as the primary admin-key name. Ops still open: Phase 0.4 (Upstash recreate or delete env vars), Turnstile.
 - [ ] SABAY-53 — Dependency + edge hardening · Fixed · prompts: 03 · depends: — · model: sonnet · effort medium
 - [ ] SABAY-54 — Demo DB guardrails: purge + invite-RPC lockdown · Added · prompts: 04, 13 · depends: — · high-stakes (migrations, `auth.users` deletes, secdef → code-guardian + `run-rls-tests` label) · model: opus · effort high
 - [ ] SABAY-55 — Extract `persistTrip` from the trips route · Changed · prompts: 05 · depends: — · high-stakes (money write path → code-guardian) · model: opus · effort xhigh

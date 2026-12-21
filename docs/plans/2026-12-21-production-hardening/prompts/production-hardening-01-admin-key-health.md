@@ -2,8 +2,8 @@
 type: prompt
 plan: "[[2026-12-21-production-hardening]]"
 id: 01
-unit: U1
-status: todo
+unit: SABAY-52
+status: done
 model: opus
 effort: high
 depends_on: []

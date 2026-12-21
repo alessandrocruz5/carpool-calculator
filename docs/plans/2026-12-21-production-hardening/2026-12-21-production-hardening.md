@@ -1,7 +1,7 @@
 ---
 type: plan
 kind: feature
-status: audited
+status: in-progress
 repo: carpool-calculator
 delivery: pr
 base: develop
@@ -94,7 +94,7 @@ tags: [plan]
   - `POST /api/members` (invite email)
   - `POST /api/account/change-email` (confirmation email to an arbitrary address)
   - `POST /api/sheets/export` (writes to the owner's Google Sheet)
-- **Defence in depth for invites (user request, 2026-12-21).** A new forward migration `20261221130000_link_member_reject_anonymous.sql` redefines `link_member_by_email` with `if coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) then raise exception 'forbidden: not available in demo' using errcode = '42501'` as its first statement. The rest of the body is byte-identical to `20260620120000`, and the grants are re-asserted. The historical migration isn't edited. It ships in U3 with the purge migration, so both demo DB changes share one code-guardian review and one `run-rls-tests` run, and so the two prompts that edit `lib/test/rls.integration.test.ts` run in sequence on one branch.
+- **Defence in depth for invites (user request, 2026-12-21).** A new forward migration `20261221130000_link_member_reject_anonymous.sql` redefines `link_member_by_email` with `if coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) then raise exception 'forbidden: not available in demo' using errcode = '42501'` as its first statement. The rest of the body is byte-identical to `20260620120000`, and the grants are re-asserted. The historical migration isn't edited. It ships in SABAY-54 with the purge migration, so both demo DB changes share one code-guardian review and one `run-rls-tests` run, and so the two prompts that edit `lib/test/rls.integration.test.ts` run in sequence on one branch.
 - **Demo detection for the UI** uses a new server-set `x-user-anon: 1` request header. It's stripped first and set only from verified claims, the same pattern as `x-user-id`. The layout then renders `<DemoBanner/>` with no extra Supabase call.
 - **The OG image** is `app/opengraph-image.tsx` (built-in `next/og`, no new dependency). The middleware lets signed-out requests reach it, because crawlers have no session.
 - **Demo start contract:**
@@ -130,14 +130,14 @@ Run immediately, before any unit. It restores R1 for password sign-in on its own
 |---|---|---|---|
 | 0.1 | Restore Supabase project `sabay` (`restore_project`). | Claude (confirm) | `list_projects` shows `ACTIVE_HEALTHY`; `execute_sql select 1`. |
 | 0.2 | Run `get_advisors` (security + performance). Record new findings in this plan's Log. | Claude | Findings listed. |
-| 0.3 | Vercel: add `SUPABASE_SERVICE_ROLE_KEY` with the same value as `SUPABASE_SECRET_KEY` (a stopgap until U1 ships). | User (secret) | — |
+| 0.3 | Vercel: add `SUPABASE_SERVICE_ROLE_KEY` with the same value as `SUPABASE_SECRET_KEY` (a stopgap until SABAY-52 ships). | User (secret) | — |
 | 0.4 | Upstash: create a new Redis DB and replace `UPSTASH_REDIS_REST_URL`/`_TOKEN` in Vercel. Or delete both vars, which makes the limiter a no-op until a DB exists. | User (secret) | — |
 | 0.5 | Vercel: set `CRON_SECRET` (`openssl rand -hex 32`). Delete the unused `DRIVER_KEY` and `NEXT_PUBLIC_REQUIRE_AUTH`. Re-save `GOOGLE_PRIVATE_KEY` as Sensitive. | User | — |
 | 0.6 | Supabase → Auth → URL Configuration: Site URL `https://www.sabay.cc`; Redirect URLs include `https://www.sabay.cc/auth/confirm`. SMTP (Resend) still enabled. | User | — |
 | 0.7 | Redeploy production so the env changes apply. | Claude (confirm) | `GET https://www.sabay.cc/api/health` → 200 `{db:"ok"}`; password sign-in works; a magic link arrives and completes. |
 
 Later ops, sequenced in prompt 12's runbook:
-- After U5 and U6 deploy **and** both U3 migrations are confirmed applied in prod (`pg_get_functiondef('public.link_member_by_email(uuid,text,text)'::regprocedure) ~ 'is_anonymous'` is true, and `cron.job` has `demo-purge`): enable **Anonymous sign-ins**. Merge order (U6 depends on U3) doesn't guarantee the migrations are live (Codex audit #1, 2026-12-21).
+- After SABAY-56 and SABAY-57 deploy **and** both SABAY-54 migrations are confirmed applied in prod (`pg_get_functiondef('public.link_member_by_email(uuid,text,text)'::regprocedure) ~ 'is_anonymous'` is true, and `cron.job` has `demo-purge`): enable **Anonymous sign-ins**. Merge order (SABAY-57 depends on SABAY-54) doesn't guarantee the migrations are live (Codex audit #1, 2026-12-21).
 - Set up Turnstile in this order: put the site key env in Vercel and deploy, *then* turn on Supabase CAPTCHA with the secret.
 - Create the BetterStack monitor on `/api/health`.
 
@@ -205,48 +205,48 @@ Later ops, sequenced in prompt 12's runbook:
 | Middleware trusted-header invariant | Direct | `x-user-anon` | No. Stripped then set, like the others. | A test asserts a spoofed `x-user-anon` is stripped for signed-out and normal users. |
 | Signed-out gate | Direct | `/opengraph-image` allow | Only that exact path is opened. | Tests: `/opengraph-image` passes; `/opengraph-imagex` and `/log` still get a 307. |
 | Root layout | Direct | Banner + metadata | No. Additive. | Build + e2e smoke. |
-| Supabase anonymous sign-ins toggle | Non-graph | Dashboard | If it's off, the demo returns 503 and the button shows an error. If it's turned on before the U3 migrations reach prod, demo users can call `link_member_by_email` directly and there's no purge. | Runbook sequencing: the toggle waits for the prod `pg_get_functiondef … ~ 'is_anonymous'` and `cron.job` checks (prompt 12); the route maps the rejection to 503. |
+| Supabase anonymous sign-ins toggle | Non-graph | Dashboard | If it's off, the demo returns 503 and the button shows an error. If it's turned on before the SABAY-54 migrations reach prod, demo users can call `link_member_by_email` directly and there's no purge. | Runbook sequencing: the toggle waits for the prod `pg_get_functiondef … ~ 'is_anonymous'` and `cron.job` checks (prompt 12); the route maps the rejection to 503. |
 | Supabase CAPTCHA toggle | Non-graph | Dashboard | Turning it on before the demo button sends a token breaks the demo (as Sprint 7 found for sign-in). | `DemoButton` always sends the Turnstile token when the site key is set; runbook order. |
 | Free-tier DB size (500 MB) | Non-graph | Demo rows | Bounded: each demo is about 30 rows; hourly purge; 5/h/IP limit + Supabase's anonymous limit (30/h/IP default). | — |
 | `docs/ops/environments.md` claim about `CRON_SECRET` | Non-graph | Docs | Already wrong. | Fixed in prompt 12. |
 
 **Known risks in the touched area:**
 - Sprint 7: the CAPTCHA toggle must follow the deploy, or all sign-ins break. The same applies to the demo.
-- Sprint 9: the keep-alive only works if `/api/health` really queries the DB. U1 makes failure loud.
+- Sprint 9: the keep-alive only works if `/api/health` really queries the DB. SABAY-52 makes failure loud.
 - `link_member_by_email` was reachable by anonymous users directly through PostgREST, bypassing the route guard. It now has an `is_anonymous` check in SQL (prompt 13). Other anonymous-reachable RPCs (`create_group`, `claim_member_invite`) are intentionally allowed: `create_group` is how the demo seeds itself, and `claim_member_invite` matches on email, which anonymous users don't have.
 - SABAY-47 retro window: only the seeder bypasses it, through an explicit opt-out.
 
 ## Units
 | Unit | Title | Category | Prompts | Depends | High-stakes | Acceptance criteria |
 |---|---|---|---|---|---|---|
-| U1 | Restore prod: admin-key fallback, fail-open rate limiter, loud health | Fixed | 01, 02 | — | yes (shared code, service role) | R1/R2: with only `SUPABASE_SECRET_KEY` set, `createAdminClient()` works; a throwing limiter lets the request through and logs once; `/api/health` failures call `log.error`; all Commands green. |
-| U2 | Dependency + edge hardening | Fixed | 03 | — | no | R5: `npm audit --omit=dev` shows no `@sentry/nextjs` advisory; `shadcn` is under devDependencies; `/monitoring` isn't matched by middleware; `npm run build` passes. |
-| U3 | Demo DB guardrails: purge + invite-RPC lockdown | Added | 04, 13 | — | yes (migrations, `auth.users` deletes, secdef function redefinition) | R3: `purge_stale_demo_users()` deletes only stale anonymous users and their groups; EXECUTE limited to `service_role`; hourly cron job `demo-purge` exists. An anonymous session calling `rpc/link_member_by_email` directly gets 42501 and no rows are written, while a normal driver still invites. No historical migration is modified. The integration suite passes on the `run-rls-tests` label. |
-| U4 | Extract `persistTrip` from the trips route | Changed | 05 | — | yes (money write path) | R3: route behaviour identical (23 existing tests pass unmodified); `persistTrip(..., {enforceRetroWindow:false})` accepts past dates. |
-| U5 | Anonymous-user guardrails | Added | 06, 07, 08 | — | yes (auth, middleware) | R3/R4: anonymous callers get 403 on invite, change-email and Sheets export; middleware sets `x-user-anon` from claims and strips spoofed copies; signed-out `/opengraph-image` isn't redirected. |
-| U6 | Demo start API + seed | Added | 09 | U3, U4, U5 | yes (anonymous sessions) | R3: `POST /api/demo/start` returns 200 with session + group cookies and a seeded group (car, 3 passengers, gas price, fillups, ≥8 trips with payments, some paid); 409 for a real session; 503 when anonymous sign-in is rejected; 500 + signOut on a seed failure. |
-| U7 | Demo UI + portfolio polish | Added | 10, 11 | U5, U6 | no | R4/R6: landing and login show the demo CTA; banner visible only to anonymous users; OG preview renders at `/opengraph-image`; privacy policy updated. |
-| U8 | Docs + runbook | Changed | 12 | U1–U7 | no | R2/R4: README portfolio section; runbook covers anonymous sign-ins, CAPTCHA order, Upstash, env names; `uptime.md` verify step checks for a 200. |
+| SABAY-52 | Restore prod: admin-key fallback, fail-open rate limiter, loud health | Fixed | 01, 02 | — | yes (shared code, service role) | R1/R2: with only `SUPABASE_SECRET_KEY` set, `createAdminClient()` works; a throwing limiter lets the request through and logs once; `/api/health` failures call `log.error`; all Commands green. |
+| SABAY-53 | Dependency + edge hardening | Fixed | 03 | — | no | R5: `npm audit --omit=dev` shows no `@sentry/nextjs` advisory; `shadcn` is under devDependencies; `/monitoring` isn't matched by middleware; `npm run build` passes. |
+| SABAY-54 | Demo DB guardrails: purge + invite-RPC lockdown | Added | 04, 13 | — | yes (migrations, `auth.users` deletes, secdef function redefinition) | R3: `purge_stale_demo_users()` deletes only stale anonymous users and their groups; EXECUTE limited to `service_role`; hourly cron job `demo-purge` exists. An anonymous session calling `rpc/link_member_by_email` directly gets 42501 and no rows are written, while a normal driver still invites. No historical migration is modified. The integration suite passes on the `run-rls-tests` label. |
+| SABAY-55 | Extract `persistTrip` from the trips route | Changed | 05 | — | yes (money write path) | R3: route behaviour identical (23 existing tests pass unmodified); `persistTrip(..., {enforceRetroWindow:false})` accepts past dates. |
+| SABAY-56 | Anonymous-user guardrails | Added | 06, 07, 08 | — | yes (auth, middleware) | R3/R4: anonymous callers get 403 on invite, change-email and Sheets export; middleware sets `x-user-anon` from claims and strips spoofed copies; signed-out `/opengraph-image` isn't redirected. |
+| SABAY-57 | Demo start API + seed | Added | 09 | SABAY-54, SABAY-55, SABAY-56 | yes (anonymous sessions) | R3: `POST /api/demo/start` returns 200 with session + group cookies and a seeded group (car, 3 passengers, gas price, fillups, ≥8 trips with payments, some paid); 409 for a real session; 503 when anonymous sign-in is rejected; 500 + signOut on a seed failure. |
+| SABAY-58 | Demo UI + portfolio polish | Added | 10, 11 | SABAY-56, SABAY-57 | no | R4/R6: landing and login show the demo CTA; banner visible only to anonymous users; OG preview renders at `/opengraph-image`; privacy policy updated. |
+| SABAY-59 | Docs + runbook | Changed | 12 | SABAY-52–SABAY-58 | no | R2/R4: README portfolio section; runbook covers anonymous sign-ins, CAPTCHA order, Upstash, env names; `uptime.md` verify step checks for a 200. |
 
 ## Prompts
 | # | Title | Unit | Model | Effort | Depends | Group | Files |
 |---|---|---|---|---|---|---|---|
-| 01 | Admin-key fallback + loud health | U1 | opus | high | — | A | `lib/supabase/admin.ts`, `lib/supabase/admin.test.ts`, `app/api/health/route.ts`, `app/api/health/route.test.ts` |
-| 02 | Fail-open rate limiter | U1 | opus | high | 01 | B | `lib/rate-limit.ts`, `lib/rate-limit.test.ts` |
-| 03 | Sentry bump, tunnel matcher, dependency hygiene | U2 | sonnet | medium | — | A | `package.json`, `package-lock.json`, `middleware.ts` |
-| 04 | Demo purge migration + integration test | U3 | opus | high | — | A | `supabase/migrations/20261221120000_demo_purge.sql`, `lib/test/rls.integration.test.ts` |
-| 13 | `link_member_by_email` rejects anonymous callers (forward migration) + RPC denial test | U3 | opus | high | 04 | B | `supabase/migrations/20261221130000_link_member_reject_anonymous.sql`, `lib/test/rls.integration.test.ts` |
-| 05 | Extract `persistTrip` | U4 | opus | xhigh | — | A | `lib/trips/persistTrip.ts`, `lib/trips/persistTrip.test.ts`, `app/api/trips/route.ts` |
-| 06 | `rejectAnonymous` guard | U5 | sonnet | high | — | A | `lib/auth/claims.ts`, `lib/auth/requireDriver.ts`, `lib/auth/requireDriver.test.ts` |
-| 07 | Apply guard to email/Sheets routes | U5 | sonnet | medium | 06 | B | `app/api/members/route.ts`, `app/api/members/route.test.ts`, `app/api/sheets/export/route.ts`, `app/api/sheets/export/route.test.ts`, `app/api/account/change-email/route.ts` |
-| 08 | Middleware `x-user-anon` + OG allow | U5 | opus | high | 06 | C | `lib/supabase/middleware.ts`, `lib/supabase/middleware.test.ts` |
-| 09 | Demo seed + `/api/demo/start` | U6 | opus | high | 05, 06 | A | `lib/demo/seed.ts`, `app/api/demo/start/route.ts`, `app/api/demo/start/route.test.ts` |
-| 10 | Demo CTA, banner, login link | U7 | sonnet | medium | 08, 09 | A | `components/landing/DemoButton.tsx`, `components/landing/LandingPage.tsx`, `components/DemoBanner.tsx`, `app/layout.tsx`, `app/auth/login/LoginForm.tsx` |
-| 11 | OG image, share metadata, privacy policy | U7 | sonnet | medium | 10 | B | `app/opengraph-image.tsx`, `app/layout.tsx`, `app/legal/privacy/page.tsx` |
-| 12 | Docs + runbook | U8 | sonnet | medium | 01–11, 13 | A | `README.md`, `docs/ops/launch-config.md`, `docs/ops/uptime.md`, `docs/ops/environments.md`, `.env.example` |
+| 01 | Admin-key fallback + loud health | SABAY-52 | opus | high | — | A | `lib/supabase/admin.ts`, `lib/supabase/admin.test.ts`, `app/api/health/route.ts`, `app/api/health/route.test.ts` |
+| 02 | Fail-open rate limiter | SABAY-52 | opus | high | 01 | B | `lib/rate-limit.ts`, `lib/rate-limit.test.ts` |
+| 03 | Sentry bump, tunnel matcher, dependency hygiene | SABAY-53 | sonnet | medium | — | A | `package.json`, `package-lock.json`, `middleware.ts` |
+| 04 | Demo purge migration + integration test | SABAY-54 | opus | high | — | A | `supabase/migrations/20261221120000_demo_purge.sql`, `lib/test/rls.integration.test.ts` |
+| 13 | `link_member_by_email` rejects anonymous callers (forward migration) + RPC denial test | SABAY-54 | opus | high | 04 | B | `supabase/migrations/20261221130000_link_member_reject_anonymous.sql`, `lib/test/rls.integration.test.ts` |
+| 05 | Extract `persistTrip` | SABAY-55 | opus | xhigh | — | A | `lib/trips/persistTrip.ts`, `lib/trips/persistTrip.test.ts`, `app/api/trips/route.ts` |
+| 06 | `rejectAnonymous` guard | SABAY-56 | sonnet | high | — | A | `lib/auth/claims.ts`, `lib/auth/requireDriver.ts`, `lib/auth/requireDriver.test.ts` |
+| 07 | Apply guard to email/Sheets routes | SABAY-56 | sonnet | medium | 06 | B | `app/api/members/route.ts`, `app/api/members/route.test.ts`, `app/api/sheets/export/route.ts`, `app/api/sheets/export/route.test.ts`, `app/api/account/change-email/route.ts` |
+| 08 | Middleware `x-user-anon` + OG allow | SABAY-56 | opus | high | 06 | C | `lib/supabase/middleware.ts`, `lib/supabase/middleware.test.ts` |
+| 09 | Demo seed + `/api/demo/start` | SABAY-57 | opus | high | 05, 06 | A | `lib/demo/seed.ts`, `app/api/demo/start/route.ts`, `app/api/demo/start/route.test.ts` |
+| 10 | Demo CTA, banner, login link | SABAY-58 | sonnet | medium | 08, 09 | A | `components/landing/DemoButton.tsx`, `components/landing/LandingPage.tsx`, `components/DemoBanner.tsx`, `app/layout.tsx`, `app/auth/login/LoginForm.tsx` |
+| 11 | OG image, share metadata, privacy policy | SABAY-58 | sonnet | medium | 10 | B | `app/opengraph-image.tsx`, `app/layout.tsx`, `app/legal/privacy/page.tsx` |
+| 12 | Docs + runbook | SABAY-59 | sonnet | medium | 01–11, 13 | A | `README.md`, `docs/ops/launch-config.md`, `docs/ops/uptime.md`, `docs/ops/environments.md`, `.env.example` |
 
 Opus justifications:
-- **01:** the service-role admin client is shared code with 8 callers, and U1 is high-stakes (workflow §6; Codex audit, 2026-12-21).
+- **01:** the service-role admin client is shared code with 8 callers, and SABAY-52 is high-stakes (workflow §6; Codex audit, 2026-12-21).
 - **02:** shared code with 24 callers, and it changes the abuse-control policy on the sign-in path.
 - **04:** a migration that deletes `auth.users` rows across non-cascading FKs, and a secdef function with grants.
 - **13:** redefines a security-definer authorization function in a migration. It must keep the body byte-identical apart from the guard, and it needs a live-DB proof of denial.
@@ -254,7 +254,7 @@ Opus justifications:
 - **08:** the auth-gating middleware and the trusted-header invariant.
 - **09:** creates anonymous sessions and seeds through RLS with a bearer-scoped client. It's a new auth path.
 
-Prompt 06 is sonnet: an additive guard copied from the existing guard pattern, and U5 still gets the code-guardian gate.
+Prompt 06 is sonnet: an additive guard copied from the existing guard pattern, and SABAY-56 still gets the code-guardian gate.
 
 ## End-to-end verification
 ```bash
@@ -262,7 +262,7 @@ npm run lint
 npx tsc --noEmit
 npm test
 npm run build
-# R1 (after Phase 0 + U1 deploy)
+# R1 (after Phase 0 + SABAY-52 deploy)
 curl -s https://www.sabay.cc/api/health            # → {"status":"ok","db":"ok",...} 200
 # manual: password sign-in and magic-link sign-in on https://www.sabay.cc complete and land on the app
 # R2
@@ -286,17 +286,23 @@ node -e 'const p=require("./package.json");process.exit(p.dependencies.shadcn?1:
 ```
 
 ## Rollback
-- **U1/U2/U4/U5/U7/U8:** revert the PR; Vercel "Instant Rollback" to the previous production deployment.
-- **U3:**
+- **SABAY-52/SABAY-53/SABAY-55/SABAY-56/SABAY-58/SABAY-59:** revert the PR; Vercel "Instant Rollback" to the previous production deployment.
+- **SABAY-54:**
   - Purge: `select cron.unschedule('demo-purge'); drop function if exists public.purge_stale_demo_users(interval);` (forward migration if needed). No data migration to undo.
-  - Invite RPC: a forward migration re-applying the `link_member_by_email` definition and grants from `20260620120000_invite_case_insensitive_self_heal.sql`. Never revert by editing either file. While the route guard (U5) stays in place, rolling back only removes the direct-RPC defence.
-- **U6:** revert. Also turn off Anonymous sign-ins in Supabase, which disables the demo even if code is live. The purge reclaims any existing demo users within 25 h.
+  - Invite RPC: a forward migration re-applying the `link_member_by_email` definition and grants from `20260620120000_invite_case_insensitive_self_heal.sql`. Never revert by editing either file. While the route guard (SABAY-56) stays in place, rolling back only removes the direct-RPC defence.
+- **SABAY-57:** revert. Also turn off Anonymous sign-ins in Supabase, which disables the demo even if code is live. The purge reclaims any existing demo users within 25 h.
 - **Phase 0:** env changes can be reverted in Vercel; restoring Supabase needs no rollback.
 
 ## Log
 - 2026-12-21: planned. Root causes confirmed live: Supabase paused (keep-alive never reached the DB because of the admin-key name mismatch) and the Upstash DB is gone (rate limiter throws). Decisions: per-visitor demo, defer the Next major, stay on free + harden, Claude runs Phase 0 through MCP.
-- 2026-12-21: revised at the user's request. Added prompt 13 (U3): a forward migration so `link_member_by_email` rejects anonymous callers, with an RLS test of direct-RPC denial and a normal-driver regression. The historical migration is not edited. U3 is renamed to "Demo DB guardrails"; prompt 12 now depends on 13; verification adds a body-diff check, a no-historical-edit check and a prod `pg_get_functiondef` check. This replaces the earlier "accepted risk" assumption.
+- 2026-12-21: revised at the user's request. Added prompt 13 (SABAY-54): a forward migration so `link_member_by_email` rejects anonymous callers, with an RLS test of direct-RPC denial and a normal-driver regression. The historical migration is not edited. SABAY-54 is renamed to "Demo DB guardrails"; prompt 12 now depends on 13; verification adds a body-diff check, a no-historical-edit check and a prod `pg_get_functiondef` check. This replaces the earlier "accepted risk" assumption.
 - 2026-12-21: audited, 2 fixes applied (Codex audit #2). Prompt 04: the purge no longer assumes `groups` cascades. It has an explicit FK-ordered delete and a populated-demo RLS case with a cross-group reference and zero-residue asserts. Prompt 13's cleanup uses the purge. Prompt 01 is now opus. Status stays `draft` until Codex audit #1 (the `link_member_by_email` BLOCK) gets its own apply run.
 - 2026-12-21: applied Codex audit (2 applied, 0 disputed)
-- 2026-12-21: audited, 1 fix applied (Codex audit #1). The BLOCK's migration, RLS denial test and U6→U3 dependency were already covered by prompt 13. The remaining gap is closed: the anonymous sign-ins toggle now waits for prod checks that both U3 migrations are applied (prompt 12 runbook, Phase 0 later ops, blast radius). No BLOCK remains → `audited`.
+- 2026-12-21: audited, 1 fix applied (Codex audit #1). The BLOCK's migration, RLS denial test and SABAY-57→SABAY-54 dependency were already covered by prompt 13. The remaining gap is closed: the anonymous sign-ins toggle now waits for prod checks that both SABAY-54 migrations are applied (prompt 12 runbook, Phase 0 later ops, blast radius). No BLOCK remains → `audited`.
 - 2026-12-21: applied Codex audit (1 applied, 0 disputed)
+- 2026-12-21: build started on SABAY-52. Rollback point: abbcb1ca29b5bdcf890605a613abe6726ae97151. Unit ids U1–U8 replaced with SABAY-52–SABAY-59.
+- 2026-12-21: 01 done (opus, 0 retries): admin key resolves SUPABASE_SECRET_KEY || SUPABASE_SERVICE_ROLE_KEY; /api/health logs each 503 path once; 10 new tests (one extra 'db ping threw' case).
+- 2026-12-21: 02 done (opus, 0 retries): limiter fails open on store errors with log.error throttled to 1 per 5 min per instance; success/429 paths unchanged; 4 new test cases.
+- 2026-12-21: SABAY-52 approved extra (user request): `@playwright/test` ^1.60.0 → ^1.66.1 (`package.json`, `package-lock.json`, only the Playwright entries). The `ubuntu-latest` CI runner is now Ubuntu 26.04, which Playwright 1.60 can't install Chromium on, so e2e failed on PR #201. SABAY-53 (prompt 03) also edits these files: branch it after SABAY-52 merges.
+- 2026-12-21: code-guardian on SABAY-52: APPROVE WITH NITS, 0 blockers. 1 should-fix applied at the user's choice: a limiter result with `reason: "timeout"` (Upstash resolves instead of rejecting on its 5 s timeout) now triggers the throttled `log.error`; +1 test. Nits left as-is (health log not throttled, `not configured` string coupling, `err.cause` not logged, minor test gaps).
+- 2026-12-21: SABAY-52 merged (PR #201, db2b7bb).
