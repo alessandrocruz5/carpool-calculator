@@ -16,7 +16,9 @@
 -- definer and bypass these policies, so the demo seed path is unaffected.
 --
 -- Policies are altered in place: same names, roles and commands, with only the
--- anonymous check appended to the existing expressions.
+-- anonymous check appended to the existing expressions. auth.jwt() is wrapped in
+-- (select …) so it's evaluated once per statement (Supabase advisor
+-- auth_rls_initplan; same pattern as 20260525072641_perf_rls_fixes.sql).
 --
 -- Rollback: a forward migration running the same ALTER POLICY statements with
 -- the original expressions (public.is_group_driver(group_id) alone).
@@ -25,21 +27,21 @@
 alter policy "invites_insert" on public.member_invites
   with check (
     public.is_group_driver(group_id)
-    and not coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)
+    and not coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false)
   );
 
 alter policy "members_insert" on public.members
   with check (
     public.is_group_driver(group_id)
-    and not coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)
+    and not coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false)
   );
 
 alter policy "members_update" on public.members
   using (
     public.is_group_driver(group_id)
-    and not coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)
+    and not coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false)
   )
   with check (
     public.is_group_driver(group_id)
-    and not coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false)
+    and not coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false)
   );

@@ -98,14 +98,14 @@ declare
   v_count  integer := 0;
 begin
   -- Stale = created more than p_max_age ago (not "idle"): a returning visitor's
-  -- demo still disappears ~24 h after sign-up, by design. At most 500 users
-  -- per run so a backlog (e.g. after cron downtime) drains over a few hours
-  -- instead of one long transaction on auth.users.
+  -- demo still disappears ~24 h after sign-up, by design. At most 100 users
+  -- per run (one subtransaction each) so a backlog, e.g. after cron downtime,
+  -- drains over a few hours instead of one long transaction on auth.users.
   for v_uid in
     select id from auth.users
      where is_anonymous = true and created_at < now() - p_max_age
      order by created_at
-     limit 500
+     limit 100
   loop
     -- One subtransaction per user: an FK violation (a cross-group reference we
     -- don't handle, or a live session inserting mid-purge) skips only this user,

@@ -338,7 +338,7 @@ d("demo purge (purge_stale_demo_users)", () => {
       gas_price_id: anonGas,
     });
     // Cross-group references INTO the demo group (RLS checks only a row's own
-    // group_id, so a visitor can write these). Unhandled, they would make the
+    // group_id, so another group's driver can write these). Unhandled, they would make the
     // passengers (restrict) / gas_prices (no action) deletes fail.
     const crossLeg = await insertId("trip_legs", {
       trip_id: crossTrip,
@@ -667,6 +667,28 @@ d("link_member_by_email rejects anonymous callers", () => {
         .delete()
         .eq("group_id", groupA)
         .eq("email", inviteEmail);
+    }
+  }, 60_000);
+
+  it("still lets a normal driver update members directly", async () => {
+    const driver = await signedInAs(userA.email, userA.password);
+    try {
+      const { data, error } = await driver
+        .from("members")
+        .update({ role: "driver" })
+        .eq("group_id", groupA)
+        .eq("user_id", userA.id)
+        .select("role")
+        .single();
+      expect(error).toBeNull();
+      expect(data?.role).toBe("driver");
+    } finally {
+      const { error } = await admin
+        .from("members")
+        .update({ role: "both" })
+        .eq("group_id", groupA)
+        .eq("user_id", userA.id);
+      if (error) throw error;
     }
   }, 60_000);
 
