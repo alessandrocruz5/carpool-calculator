@@ -77,6 +77,11 @@ export function ratelimiter(key: string, opts: RatelimiterOptions = {}): Limiter
         reportLimiterFailure(key, err);
         return { success: true, limit: 0, remaining: 0, reset: 0 };
       }
+      // A hanging store doesn't throw: Ratelimit's built-in timeout resolves
+      // as allowed with reason "timeout". Report it like any other outage.
+      if (r.reason === "timeout") {
+        reportLimiterFailure(key, new Error("store timed out"));
+      }
       return {
         success: r.success,
         limit: r.limit,

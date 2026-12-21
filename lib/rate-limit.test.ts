@@ -140,6 +140,23 @@ describe("ratelimiter with Upstash configured", () => {
     expect(logError).toHaveBeenCalledTimes(2);
   });
 
+  it("reports a store timeout (resolved as allowed) as an outage", async () => {
+    limitMock.mockResolvedValue({
+      success: true,
+      limit: 0,
+      remaining: 0,
+      reset: 0,
+      pending: Promise.resolve(),
+      reason: "timeout",
+    });
+    await expect(enforceRateLimit("k", "id", {})).resolves.toBeNull();
+    expect(logError).toHaveBeenCalledTimes(1);
+    expect(logError).toHaveBeenCalledWith("rate limiter unavailable; failing open", {
+      key: "k",
+      reason: "store timed out",
+    });
+  });
+
   it("returns a 429 with Retry-After when the limit is exhausted", async () => {
     const reset = Date.now() + 60_000;
     limitMock.mockResolvedValue({ success: false, limit: 3, remaining: 0, reset });
