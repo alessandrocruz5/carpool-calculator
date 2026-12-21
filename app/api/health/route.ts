@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { log } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,10 @@ export async function GET() {
       .abortSignal(controller.signal);
     clearTimeout(timeout);
     if (error) {
+      log.error("health: db ping failed", {
+        reason: error.message,
+        code: (error as { code?: string }).code,
+      });
       return NextResponse.json({ status: "degraded", db: "error" }, { status: 503 });
     }
     return NextResponse.json({
@@ -22,7 +27,13 @@ export async function GET() {
       db: "ok",
       timestamp: new Date().toISOString(),
     });
-  } catch {
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    if (reason.includes("not configured")) {
+      log.error("health: admin client misconfigured", { reason });
+    } else {
+      log.error("health: db ping threw", { reason });
+    }
     return NextResponse.json({ status: "degraded", db: "error" }, { status: 503 });
   }
 }
