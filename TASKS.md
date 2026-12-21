@@ -1,6 +1,23 @@
 # Carpool Calculator — Sprints
 Status: [ ] planned · [~] in progress · [x] merged · [-] cancelled (excluded from changelog)
 
+## Sprint 10 — Production hardening + live portfolio demo   (planned 2026-12-21)
+Epic: — · Branch base: `develop` · plan: [[2026-12-21-production-hardening]] · risk: high
+
+Restore sign-in in production and stop the outage causes recurring silently (admin-key fallback, fail-open
+rate limiter, loud health), patch the dependency/edge posture, and add a per-visitor private demo
+(anonymous sign-in → seeded group → hourly purge) with portfolio polish. Phase 0 (ops unblock) has no PR.
+U1–U5 are independent; U6 needs U3+U4+U5; U7 needs U5+U6; U8 last. Version bump decided at roll-up.
+
+- [ ] SABAY-52 — Restore prod: admin-key fallback, fail-open rate limiter, loud health · Fixed · plan: [[2026-12-21-production-hardening]] prompts: 01, 02 · depends: — · high-stakes (shared code, service role → code-guardian) · model: opus · effort high
+- [ ] SABAY-53 — Dependency + edge hardening · Fixed · prompts: 03 · depends: — · model: sonnet · effort medium
+- [ ] SABAY-54 — Demo DB guardrails: purge + invite-RPC lockdown · Added · prompts: 04, 13 · depends: — · high-stakes (migrations, `auth.users` deletes, secdef → code-guardian + `run-rls-tests` label) · model: opus · effort high
+- [ ] SABAY-55 — Extract `persistTrip` from the trips route · Changed · prompts: 05 · depends: — · high-stakes (money write path → code-guardian) · model: opus · effort xhigh
+- [ ] SABAY-56 — Anonymous-user guardrails · Added · prompts: 06, 07, 08 · depends: — · high-stakes (auth, middleware → code-guardian) · model: sonnet (06, 07) / opus (08)
+- [ ] SABAY-57 — Demo start API + seed · Added · prompts: 09 · depends: SABAY-54, SABAY-55, SABAY-56 · high-stakes (anonymous sessions → code-guardian) · model: opus · effort high
+- [ ] SABAY-58 — Demo UI + portfolio polish · Added · prompts: 10, 11 · depends: SABAY-56, SABAY-57 · model: sonnet · effort medium
+- [ ] SABAY-59 — Docs + runbook · Changed · prompts: 12 · depends: SABAY-52–SABAY-58 · model: sonnet · effort medium
+
 ## Sprint 9 — Keep Supabase awake   (planned 2026-10-29 · released v2.4.0 2026-10-29)
 Epic: SABAY-50 · Branch base: `develop` · target version: v2.4.0 (MINOR)
 
