@@ -213,9 +213,9 @@ d("RLS isolation across groups", () => {
 });
 
 d("demo purge (purge_stale_demo_users)", () => {
-  it("purges a populated anonymous demo user and leaves real groups intact", async () => {
+  it("purges a populated anonymous demo user and leaves real groups intact", async ({ skip }) => {
     const anon = await anonymousClient();
-    if (!anon) return;
+    if (!anon) return skip();
     const { client: anonClient, userId: anonId } = anon;
 
     // RLS bypass required: seeding mirrors the demo seeder (service-role writes)
@@ -335,6 +335,30 @@ d("demo purge (purge_stale_demo_users)", () => {
       date: "2026-05-13",
       driver_user_id: anonId,
       car_id: anonCar,
+      gas_price_id: anonGas,
+    });
+    // Cross-group references INTO the demo group (RLS checks only a row's own
+    // group_id, so a visitor can write these). Unhandled, they would make the
+    // passengers (restrict) / gas_prices (no action) deletes fail.
+    const crossLeg = await insertId("trip_legs", {
+      trip_id: crossTrip,
+      group_id: normalGroup,
+      leg: "morning",
+      position: 0,
+      route: "skyway",
+      distance_km: 38,
+    });
+    await insertRow("trip_leg_riders", {
+      trip_leg_id: crossLeg,
+      passenger_id: anonPax,
+      group_id: normalGroup,
+    });
+    await insertRow("trip_payments", {
+      group_id: normalGroup,
+      trip_id: crossTrip,
+      passenger_id: anonPax,
+      amount_php: 50,
+      paid: false,
     });
 
     // 7a. The demo visitor (authenticated, anonymous) cannot call the purge.
@@ -345,6 +369,17 @@ d("demo purge (purge_stale_demo_users)", () => {
         /permission denied/i.test(anonCall.error?.message ?? ""),
       `expected permission error, got ${JSON.stringify(anonCall.error)}`
     ).toBe(true);
+
+    // The default cutoff (24 h) spares a demo user created moments ago.
+    const fresh = await admin.rpc("purge_stale_demo_users");
+    expect(fresh.error, "default-cutoff purge").toBeNull();
+    const stillThere = await admin
+      .from("groups")
+      .select("id")
+      .eq("id", anonGroup);
+    expect(stillThere.data ?? [], "fresh demo group survives 24h purge").toHaveLength(1);
+    const freshUser = await admin.auth.admin.getUserById(anonId);
+    expect(freshUser.data?.user?.id, "fresh demo user survives 24h purge").toBe(anonId);
 
     // 5. Purge as service role.
     const { data: purged, error: purgeErr } = await admin.rpc(
@@ -418,6 +453,30 @@ d("demo purge (purge_stale_demo_users)", () => {
       driver_user_id: null,
       car_id: null,
     });
+    const crossGas = await admin
+      .from("trips")
+      .select("gas_price_id")
+      .eq("id", crossTrip)
+      .single();
+    expect(crossGas.error).toBeNull();
+    expect(crossGas.data?.gas_price_id, "cross-group gas price detached").toBeNull();
+    for (const [t, col, id] of [
+      ["trip_leg_riders", "trip_leg_id", crossLeg],
+      ["trip_payments", "trip_id", crossTrip],
+    ] as const) {
+      const { count, error } = await admin
+        .from(t)
+        .select("*", { count: "exact", head: true })
+        .eq(col, id);
+      expect(error, `counting cross-group ${t}`).toBeNull();
+      expect(count, `cross-group ${t} pointing at purged passenger`).toBe(0);
+    }
+    // The cross-group leg itself belongs to the normal group and survives.
+    const keptLeg = await admin
+      .from("trip_legs")
+      .select("*", { count: "exact", head: true })
+      .eq("id", crossLeg);
+    expect(keptLeg.count, "cross-group leg survives").toBe(1);
 
     // 7b. A normal authenticated client cannot call the purge either.
     const normal = await signedInAs(normalEmail, normalPassword);
@@ -468,12 +527,16 @@ d("link_member_by_email rejects anonymous callers", () => {
       .single();
     if (gErr || !g) throw gErr ?? new Error("group insert failed");
     groupA = g.id as string;
-    await admin.from("members").insert({
+    const { error: mErr } = await admin.from("members").insert({
       group_id: groupA,
       user_id: userA.id,
       role: "both",
     });
-    await admin.from("settings").insert({ group_id: groupA });
+    if (mErr) throw mErr;
+    const { error: sErr } = await admin
+      .from("settings")
+      .insert({ group_id: groupA });
+    if (sErr) throw sErr;
 
     anon = await anonymousClient();
     if (!anon) return;
@@ -491,8 +554,8 @@ d("link_member_by_email rejects anonymous callers", () => {
     await admin.rpc("purge_stale_demo_users", { p_max_age: "0 seconds" });
   }, 60_000);
 
-  it("denies a direct RPC invite from an anonymous session and writes nothing", async () => {
-    if (!anon) return;
+  it("denies a direct RPC invite from an anonymous session and writes nothing", async ({ skip }) => {
+    if (!anon) return skip();
     const { error } = await anon.client.rpc("link_member_by_email", {
       p_group_id: anonGroup,
       p_email: `rls-anon-target-${stamp}@example.com`,
@@ -518,8 +581,8 @@ d("link_member_by_email rejects anonymous callers", () => {
     expect(pending.count, "Pending invite passengers").toBe(0);
   }, 60_000);
 
-  it("denies linking an existing user from an anonymous session", async () => {
-    if (!anon) return;
+  it("denies linking an existing user from an anonymous session", async ({ skip }) => {
+    if (!anon) return skip();
     const { error } = await anon.client.rpc("link_member_by_email", {
       p_group_id: anonGroup,
       p_email: userA.email,
@@ -536,6 +599,75 @@ d("link_member_by_email rejects anonymous callers", () => {
       .eq("user_id", userA.id);
     expect(linked.error).toBeNull();
     expect(linked.count, "members row for the real user").toBe(0);
+  }, 60_000);
+
+  it("denies direct member_invites / members writes from an anonymous session", async ({ skip }) => {
+    if (!anon) return skip();
+    const isRlsDenial = (e: { code?: string; message?: string } | null) =>
+      e?.code === "42501" || /row-level security/i.test(e?.message ?? "");
+
+    // Table path around the RPC: an invite row for a real user's email.
+    const invite = await anon.client.from("member_invites").insert({
+      group_id: anonGroup,
+      email: `rls-anon-direct-${stamp}@example.com`,
+      role: "passenger",
+      invited_by: anon.userId,
+    });
+    expect(isRlsDenial(invite.error), `invite insert: ${JSON.stringify(invite.error)}`).toBe(true);
+    const invites = await admin
+      .from("member_invites")
+      .select("*", { count: "exact", head: true })
+      .eq("group_id", anonGroup);
+    expect(invites.count, "member_invites rows").toBe(0);
+
+    // Linking a real user by uuid.
+    const member = await anon.client.from("members").insert({
+      group_id: anonGroup,
+      user_id: userA.id,
+      role: "passenger",
+    });
+    expect(isRlsDenial(member.error), `members insert: ${JSON.stringify(member.error)}`).toBe(true);
+    const linked = await admin
+      .from("members")
+      .select("*", { count: "exact", head: true })
+      .eq("group_id", anonGroup)
+      .eq("user_id", userA.id);
+    expect(linked.count, "members row for the real user").toBe(0);
+
+    // Updating members is filtered out by the USING clause (0 rows, no error).
+    await anon.client
+      .from("members")
+      .update({ role: "passenger" })
+      .eq("group_id", anonGroup)
+      .eq("user_id", anon.userId);
+    const own = await admin
+      .from("members")
+      .select("role")
+      .eq("group_id", anonGroup)
+      .eq("user_id", anon.userId)
+      .single();
+    expect(own.error).toBeNull();
+    expect(own.data?.role, "anonymous owner's role unchanged").toBe("both");
+  }, 60_000);
+
+  it("still lets a normal driver write member_invites directly", async () => {
+    const inviteEmail = `rls-direct-ok-${stamp}@example.com`;
+    const driver = await signedInAs(userA.email, userA.password);
+    try {
+      const { error } = await driver.from("member_invites").insert({
+        group_id: groupA,
+        email: inviteEmail,
+        role: "passenger",
+        invited_by: userA.id,
+      });
+      expect(error).toBeNull();
+    } finally {
+      await admin
+        .from("member_invites")
+        .delete()
+        .eq("group_id", groupA)
+        .eq("email", inviteEmail);
+    }
   }, 60_000);
 
   it("still lets a normal driver invite", async () => {

@@ -10,6 +10,10 @@
 -- passenger rows (an annoyance and enumeration vector). The defence belongs in
 -- the database.
 --
+-- The same writes are also possible straight through the member_invites and
+-- members table policies; 20261221140000_member_writes_reject_anonymous.sql
+-- closes that path with the same claim check.
+--
 -- Change: one guard, the first statement after `begin`, rejecting callers whose
 -- JWT carries is_anonymous = true (Supabase's documented claim; the same source
 -- of truth as the app's isRequestAnonymous). The function body is otherwise

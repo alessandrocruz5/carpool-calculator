@@ -72,6 +72,12 @@
 --
 -- No table/FK beyond the plan's list was found.
 --
+-- Cross-group references (code review, 2026-12-21): RLS checks only a row's
+-- own group_id, so rows in OTHER groups can reference this group's
+-- passengers (riders/payments: restrict) and gas_prices (trips: no action).
+-- These are removed or nulled before the parents are deleted. Any FK
+-- violation still unhandled skips that one user (warning), never the batch.
+--
 -- Ops re-verification in prod (expect exactly the FKs above; confdeltype:
 -- a = no action, r = restrict, c = cascade, n = set null):
 --   select conrelid::regclass, conname, confdeltype from pg_constraint
@@ -87,43 +93,69 @@ security definer
 set search_path = public, auth, pg_temp
 as $$
 declare
-  v_users  uuid[];
+  v_uid    uuid;
   v_groups uuid[];
-  v_count  integer;
+  v_count  integer := 0;
 begin
-  -- v_users: anonymous users older than the cutoff; v_groups: the groups they own
-  select array_agg(id) into v_users from auth.users
-   where is_anonymous = true and created_at < now() - p_max_age;
-  if v_users is null then return 0; end if;
-  select coalesce(array_agg(id), '{}') into v_groups
-    from public.groups where owner_user_id = any(v_users);
+  -- Stale = created more than p_max_age ago (not "idle"): a returning visitor's
+  -- demo still disappears ~24 h after sign-up, by design. At most 500 users
+  -- per run so a backlog (e.g. after cron downtime) drains over a few hours
+  -- instead of one long transaction on auth.users.
+  for v_uid in
+    select id from auth.users
+     where is_anonymous = true and created_at < now() - p_max_age
+     order by created_at
+     limit 500
+  loop
+    -- One subtransaction per user: an FK violation (a cross-group reference we
+    -- don't handle, or a live session inserting mid-purge) skips only this user,
+    -- who is retried next hour, instead of rolling back the whole run.
+    begin
+      select coalesce(array_agg(id), '{}') into v_groups
+        from public.groups where owner_user_id = v_uid;
 
-  -- 1. Data inside their groups, children before parents (group_id FKs don't cascade).
-  --    Trips first, while the group still exists (audit triggers write audit_log rows that reference it).
-  delete from public.trips           where group_id = any(v_groups);  -- cascades trip_legs -> trip_leg_riders, trip_payments, trip_disputes
-  delete from public.trip_payments   where group_id = any(v_groups);  -- stragglers not reached via trips
-  delete from public.trip_leg_riders where group_id = any(v_groups);
-  delete from public.trip_legs       where group_id = any(v_groups);
-  delete from public.fillups         where group_id = any(v_groups);  -- before cars (fillups.car_id)
-  delete from public.members         where group_id = any(v_groups);
-  delete from public.member_invites  where group_id = any(v_groups);
-  delete from public.passengers      where group_id = any(v_groups);  -- after payments/riders (restrict)
-  delete from public.gas_prices      where group_id = any(v_groups);  -- after trips (trips.gas_price_id)
-  delete from public.settings        where group_id = any(v_groups);
-  -- 2. The groups themselves (cascades the remaining audit_log, trip_disputes, member_invites)
-  delete from public.groups where id = any(v_groups);
-  -- 3. References from groups they do NOT own: detach, never delete another group's data
-  --    (invite-only makes these near-impossible; this keeps steps 4/5 FK-safe regardless)
-  update public.trips   set driver_user_id = null where driver_user_id = any(v_users);
-  update public.trips   set car_id = null  where car_id in (select id from public.cars where owner_user_id = any(v_users));
-  update public.fillups set car_id = null  where car_id in (select id from public.cars where owner_user_id = any(v_users));
-  update public.fillups set owner_user_id = null where owner_user_id = any(v_users);
-  delete from public.member_invites where invited_by = any(v_users);  -- invited_by is not null
-  -- 4. Their cars (per-user, no group_id)
-  delete from public.cars where owner_user_id = any(v_users);
-  -- 5. The users (cascades members, profiles, push_subscriptions, trip_disputes.reporter; audit_log actor -> null)
-  delete from auth.users where id = any(v_users);
-  get diagnostics v_count = row_count;
+      -- 1. Data inside their groups, children before parents (group_id FKs don't cascade).
+      --    Trips first, while the group still exists (audit triggers write audit_log rows that reference it).
+      delete from public.trips           where group_id = any(v_groups);  -- cascades trip_legs -> trip_leg_riders, trip_payments, trip_disputes
+      delete from public.trip_payments   where group_id = any(v_groups);  -- stragglers not reached via trips
+      delete from public.trip_leg_riders where group_id = any(v_groups);
+      delete from public.trip_legs       where group_id = any(v_groups);
+      --    Cross-group references INTO these groups. RLS only checks a row's own
+      --    group_id, so another group can point at this group's passengers or gas
+      --    prices. Everything in-group is already gone, so whatever still points
+      --    here belongs to another group; those rows are invalid cross-group data.
+      delete from public.trip_leg_riders
+       where passenger_id in (select id from public.passengers where group_id = any(v_groups));  -- restrict
+      delete from public.trip_payments
+       where passenger_id in (select id from public.passengers where group_id = any(v_groups));  -- restrict
+      update public.trips set gas_price_id = null
+       where gas_price_id in (select id from public.gas_prices where group_id = any(v_groups));  -- no action
+      delete from public.fillups         where group_id = any(v_groups);  -- before cars (fillups.car_id)
+      delete from public.members         where group_id = any(v_groups);
+      delete from public.member_invites  where group_id = any(v_groups);
+      delete from public.passengers      where group_id = any(v_groups);  -- after payments/riders (restrict)
+      delete from public.gas_prices      where group_id = any(v_groups);  -- after trips (trips.gas_price_id)
+      delete from public.settings        where group_id = any(v_groups);
+      -- 2. The groups themselves (cascades the remaining audit_log, trip_disputes, member_invites)
+      delete from public.groups where id = any(v_groups);
+      -- 3. References to the user from groups they do NOT own: detach nullable ones.
+      --    member_invites.invited_by is NOT NULL, so those invites are deleted.
+      --    (Invite-only + the anonymous guards make these near-impossible; this
+      --    keeps steps 4/5 FK-safe regardless.)
+      update public.trips   set driver_user_id = null where driver_user_id = v_uid;
+      update public.trips   set car_id = null  where car_id in (select id from public.cars where owner_user_id = v_uid);
+      update public.fillups set car_id = null  where car_id in (select id from public.cars where owner_user_id = v_uid);
+      update public.fillups set owner_user_id = null where owner_user_id = v_uid;
+      delete from public.member_invites where invited_by = v_uid;
+      -- 4. Their cars (per-user, no group_id)
+      delete from public.cars where owner_user_id = v_uid;
+      -- 5. The user (cascades members, profiles, push_subscriptions, trip_disputes.reporter; audit_log actor -> null)
+      delete from auth.users where id = v_uid;
+      v_count := v_count + 1;
+    exception when foreign_key_violation or restrict_violation then
+      raise warning 'demo purge skipped user %: %', v_uid, sqlerrm;
+    end;
+  end loop;
   return v_count;
 end;
 $$;
