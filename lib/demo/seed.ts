@@ -181,7 +181,7 @@ export async function seedDemoGroup(
       legs,
     };
     const res = await persistTrip(client, groupId, trip, { enforceRetroWindow: false });
-    if (!res.ok) throw new Error(`seed:trip:${res.status}:${res.error}`);
+    if (!res.ok) throw new Error(`seed:trip:${res.status}`);
     tripIds.push(res.id);
   }
 
