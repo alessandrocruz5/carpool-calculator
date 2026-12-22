@@ -2,7 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { MemberRole } from "@/lib/supabase/types";
-import { getRequestUserId } from "@/lib/auth/claims";
+import { getRequestUserId, isRequestAnonymous } from "@/lib/auth/claims";
 
 export type GroupAuthCheck =
   | { ok: true; userId: string; role: MemberRole }
@@ -13,6 +13,8 @@ export type UserCheck =
   | { ok: false; response: NextResponse };
 
 export type SimpleAuth = UserCheck;
+
+export type AnonymousCheck = { ok: true } | { ok: false; response: NextResponse };
 
 async function getUserId(supabase: SupabaseClient): Promise<string | null> {
   return getRequestUserId(supabase);
@@ -74,4 +76,19 @@ export async function requireGroupDriver(
     };
   }
   return r;
+}
+
+/**
+ * Refuse Supabase anonymous (demo) sessions on routes that send email or write
+ * outside the app. Call AFTER the route's auth/role guard; it does not check
+ * authentication itself (no claims → ok, the other guard owns that).
+ */
+export async function rejectAnonymous(supabase: SupabaseClient): Promise<AnonymousCheck> {
+  if (await isRequestAnonymous(supabase)) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "not_available_in_demo" }, { status: 403 }),
+    };
+  }
+  return { ok: true };
 }

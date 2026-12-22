@@ -12,6 +12,7 @@ import { SyncIssues } from "@/components/SyncIssues";
 import { ConnectionStatus } from "@/components/ui/connection-status";
 import { ServiceWorkerUpdate } from "@/components/ServiceWorkerUpdate";
 import { InstallBanner } from "@/components/InstallBanner";
+import { DemoBanner } from "@/components/DemoBanner";
 import { AccountMenu } from "@/components/nav/AccountMenu";
 import { BottomNav } from "@/components/nav/BottomNav";
 import { WhatsNew } from "@/components/WhatsNew";
@@ -21,8 +22,24 @@ import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 
 export const metadata: Metadata = {
-  title: "Sabay",
-  description: "Per-leg carpool cost split",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://www.sabay.cc"),
+  title: "Sabay — fair carpool cost splitting",
+  description:
+    "Split carpool costs per leg with a driver-favored ratio. Track trips, gas, and who's paid. Try the live demo — no sign-up.",
+  openGraph: {
+    type: "website",
+    siteName: "Sabay",
+    url: "/",
+    title: "Sabay — fair carpool cost splitting",
+    description:
+      "Split carpool costs per leg with a driver-favored ratio. Track trips, gas, and who's paid. Try the live demo — no sign-up.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Sabay — fair carpool cost splitting",
+    description:
+      "Split carpool costs per leg with a driver-favored ratio. Track trips, gas, and who's paid. Try the live demo — no sign-up.",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -54,6 +71,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Middleware flags the signed-out public landing at `/`. Render it bare —
   // no authed header, bottom nav, store hydration or app chrome.
   const isLanding = h.get("x-landing") === "1";
+  // Middleware sets this only for Supabase anonymous (demo) users.
+  const isDemo = h.get("x-user-anon") === "1";
   const latestVersion = getLatestVersion();
 
   if (isLanding) {
@@ -77,6 +96,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <ServiceWorkerUpdate />
         <WhatsNew latestVersion={latestVersion} />
         <div className="min-h-screen flex flex-col">
+          {isDemo && <DemoBanner />}
           <ConnectionStatus />
           <InstallBanner />
           <header className="relative z-40 bg-brand-600 text-white px-4 py-3 shadow">

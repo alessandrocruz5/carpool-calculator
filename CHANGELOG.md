@@ -6,6 +6,28 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [2.5.0] — 2026-12-22
+
+### Added
+- Live demo with no sign-up: "Try the live demo" signs the visitor in anonymously and seeds a private
+  sample carpool that only they can see (`POST /api/demo/start`, rate-limited, CAPTCHA-aware). An hourly
+  pg_cron job (`demo-purge`) deletes anonymous users older than 24 h. Demo users can't invite, link or
+  edit members, change email or export to Sheets, and the API and SQL (RPC + RLS policies) both enforce it. (Sprint 10)
+- In-app demo banner, landing and login demo entry points, Open Graph image and social metadata;
+  privacy policy covers demo sessions, Resend and Cloudflare Turnstile. (Sprint 10)
+
+### Changed
+- `persistTrip` extracted from the trips route so the demo seed reuses the same write path. (Sprint 10)
+- README rewritten for a portfolio audience; ops runbooks cover the demo toggle, CAPTCHA order,
+  Upstash recovery and the keep-alive post-mortem. (Sprint 10)
+
+### Fixed
+- Production sign-in outage: the admin client now reads `SUPABASE_SECRET_KEY` (legacy
+  `SUPABASE_SERVICE_ROLE_KEY` still accepted), `/api/health` logs every 503 to Sentry, and the rate
+  limiter fails open with a throttled error when Upstash is unreachable. (Sprint 10)
+- Dependency and edge hardening: `@sentry/nextjs` 10.78.2 (tunnel-route advisory), `shadcn` moved to
+  devDependencies, non-breaking `npm audit fix`, and `/monitoring` no longer runs the auth middleware. (Sprint 10)
+
 ## [2.4.0] — 2026-10-29
 
 ### Added

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
+import { log } from "@/lib/log";
 
 export type RatelimitResult = {
   success: boolean;
@@ -26,6 +27,18 @@ const NOOP_LIMITER: Limiter = {
 
 let cachedRedis: Redis | null | undefined;
 
+// Throttle outage reporting so a dead store doesn't flood Sentry.
+const FAILURE_LOG_INTERVAL_MS = 5 * 60 * 1000;
+let lastFailureLogAt = 0;
+
+function reportLimiterFailure(key: string, err: unknown): void {
+  const now = Date.now();
+  if (now - lastFailureLogAt < FAILURE_LOG_INTERVAL_MS) return;
+  lastFailureLogAt = now;
+  const reason = err instanceof Error ? err.message : String(err);
+  log.error("rate limiter unavailable; failing open", { key, reason });
+}
+
 function getRedis(): Redis | null {
   if (cachedRedis !== undefined) return cachedRedis;
   const url = process.env.UPSTASH_REDIS_REST_URL;
@@ -41,6 +54,8 @@ function getRedis(): Redis | null {
 /**
  * Build a rate limiter scoped by `key`. When Upstash env vars are unset, this
  * returns a no-op that always allows the request — keeps local dev working.
+ * When the store errors (network, DNS, 5xx, bad token), it fails open: the
+ * request is allowed and the outage is reported via a throttled `log.error`.
  */
 export function ratelimiter(key: string, opts: RatelimiterOptions = {}): Limiter {
   const redis = getRedis();
@@ -55,7 +70,18 @@ export function ratelimiter(key: string, opts: RatelimiterOptions = {}): Limiter
   });
   return {
     async limit(identifier: string) {
-      const r = await rl.limit(identifier);
+      let r: Awaited<ReturnType<typeof rl.limit>>;
+      try {
+        r = await rl.limit(identifier);
+      } catch (err) {
+        reportLimiterFailure(key, err);
+        return { success: true, limit: 0, remaining: 0, reset: 0 };
+      }
+      // A hanging store doesn't throw: Ratelimit's built-in timeout resolves
+      // as allowed with reason "timeout". Report it like any other outage.
+      if (r.reason === "timeout") {
+        reportLimiterFailure(key, new Error("store timed out"));
+      }
       return {
         success: r.success,
         limit: r.limit,
@@ -120,4 +146,5 @@ export async function enforceRateLimit(
 /** Test-only: reset memoized Redis client so env changes take effect. */
 export function __resetRateLimitForTests() {
   cachedRedis = undefined;
+  lastFailureLogAt = 0;
 }

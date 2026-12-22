@@ -1,8 +1,35 @@
-# Carpool Calculator
+# Sabay — Carpool Calculator
 
-A PWA for splitting carpool costs per leg (morning/evening) with a driver-favored ratio.
+A multi-tenant PWA that splits carpool costs per leg (morning/evening) with a driver-favored ratio.
 
-www.sabay.cc
+[![CI](https://github.com/alessandrocruz5/carpool-calculator/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+
+**Live:** [www.sabay.cc](https://www.sabay.cc) · **Try the demo** (no sign-up): use the "Try the live demo" button on the [landing page](https://www.sabay.cc)
+
+## What it does
+
+- Splits fuel, toll and parking costs per leg, so a passenger who misses the morning or evening ride is charged correctly.
+- Lets a driver run a private carpool group: invite members, log trips and fill-ups, and track who has paid.
+- Works offline as an installable PWA, with web-push reminders and optional Google Sheets export.
+
+## Engineering highlights
+
+- **Pure, unit-tested cost core.** [`lib/calc.ts`](lib/calc.ts) has no I/O and is fully covered by `calc.test.ts`.
+- **Multi-tenant Postgres RLS as the authorization boundary.** Every table carries `group_id`; routes re-check roles on top. An [RLS integration suite](lib/test/rls.integration.test.ts) runs against a real Supabase branch.
+- **Offline-first, optimistic stores.** Zustand stores persist per group, and mutations go through an IndexedDB outbox ([`lib/outbox.ts`](lib/outbox.ts)) that replays when the connection returns.
+- **PWA with web push.** Service worker, installable shell and push notifications.
+- **Per-visitor live demo.** Supabase anonymous sign-in seeds a private demo carpool, and a pg_cron job purges stale demo users automatically. Anonymous users are blocked from invites and exports in both the API and SQL.
+- **Hardening and observability.** Sentry error tracking, Upstash rate limiting that fails open and alerts, a strict CSP, Turnstile CAPTCHA, and a health check ([`app/api/health/route.ts`](app/api/health/route.ts)) with external uptime monitoring. See [`docs/ops/`](docs/ops/uptime.md).
+
+## Architecture
+
+```
+UI components ──► Zustand stores ──► Next.js API routes ──► Supabase (RLS-gated Postgres)
+ (React / RSC)     (optimistic,       (guards + group_id      (is_group_member /
+                    IndexedDB outbox)   scoped queries)         is_group_driver)
+```
+
+<!-- screenshots -->
 
 ## Split scheme
 

@@ -27,3 +27,11 @@ export const getRequestUserId = cache(
     return (data?.claims as { sub?: string } | undefined)?.sub ?? null;
   }
 );
+
+/** True only when the verified JWT says this is a Supabase anonymous user. */
+export const isRequestAnonymous = cache(
+  async (supabase: SupabaseClient): Promise<boolean> => {
+    const { data } = await supabase.auth.getClaims();
+    return (data?.claims as { is_anonymous?: boolean } | undefined)?.is_anonymous === true;
+  }
+);

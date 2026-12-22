@@ -289,3 +289,55 @@ describe("updateSession does not redirect API routes", () => {
     expect(res.headers.get("location")).toContain("/auth/login");
   });
 });
+
+describe("updateSession x-user-anon header", () => {
+  // Extend the shared mock in this file only: make getClaims report is_anonymous.
+  function setAnonClaims(isAnonymous: boolean) {
+    supaState.current!.client.auth.getClaims = vi.fn(async () => ({
+      data: { claims: { sub: "u1", is_anonymous: isAnonymous } },
+    })) as never;
+  }
+
+  it("forwards x-user-anon=1 for a signed-in anonymous user on /", async () => {
+    setSupa({ auth: { userId: "u1", member: { role: "driver" } } });
+    setAnonClaims(true);
+    const res = await updateSession(makeRequest("/", { "carpool-group": "g1" }));
+    expect(res.status).toBe(200);
+    expect(forwardedHeader(res, "x-user-anon")).toBe("1");
+  });
+
+  it("does not forward x-user-anon for a normal user, even if spoofed", async () => {
+    setSupa({ auth: { userId: "u1", member: { role: "driver" } } });
+    setAnonClaims(false);
+    const res = await updateSession(
+      makeRequest("/", { "carpool-group": "g1" }, { "x-user-anon": "1" }),
+    );
+    expect(res.status).toBe(200);
+    expect(forwardedHeader(res, "x-user-anon")).toBeNull();
+  });
+
+  it("strips a spoofed x-user-anon on the signed-out landing", async () => {
+    setSupa({ auth: { userId: null } });
+    const res = await updateSession(makeRequest("/", {}, { "x-user-anon": "1" }));
+    expect(res.status).toBe(200);
+    expect(forwardedHeader(res, "x-user-anon")).toBeNull();
+  });
+});
+
+describe("updateSession signed-out /opengraph-image", () => {
+  it("lets a signed-out crawler fetch /opengraph-image", async () => {
+    setSupa({ auth: { userId: null } });
+    const res = await updateSession(makeRequest("/opengraph-image"));
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  it.each(["/opengraph-imagex", "/log"])(
+    "still redirects signed-out %s to /auth/login",
+    async (path) => {
+      setSupa({ auth: { userId: null } });
+      const res = await updateSession(makeRequest(path));
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toContain("/auth/login");
+    },
+  );
+});

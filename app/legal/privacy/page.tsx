@@ -6,7 +6,7 @@ export const metadata: Metadata = {
 };
 
 const CONTACT_EMAIL = "alessandrorafaelcruz@gmail.com";
-const LAST_UPDATED = "May 26, 2026";
+const LAST_UPDATED = "December 21, 2026";
 
 export default function PrivacyPage() {
   return (
@@ -63,6 +63,14 @@ export default function PrivacyPage() {
         </li>
       </ul>
 
+      <h2 className="text-lg font-semibold">Live demo</h2>
+      <p>
+        &ldquo;Try the live demo&rdquo; creates an anonymous account with no
+        email or name. Sample data is generated for you and is visible only to
+        that session. The account and all its data are deleted automatically
+        within about 24 hours. We don&rsquo;t link it to you.
+      </p>
+
       <h2 className="text-lg font-semibold">Why we process this data (legal basis)</h2>
       <ul className="list-disc pl-6 space-y-1">
         <li>
@@ -90,6 +98,15 @@ export default function PrivacyPage() {
         <li>Vercel (hosting &amp; request logs)</li>
         <li>Sentry (error reporting; IP addresses are scrubbed)</li>
         <li>Upstash (rate-limiting counters keyed by email or IP)</li>
+        <li>Resend (sends sign-in and invite emails; processes your email address)</li>
+        <li>
+          Cloudflare Turnstile (bot protection on sign-in and the demo;
+          processes technical signals such as IP address and browser data under{" "}
+          <a className="underline" href="https://www.cloudflare.com/privacypolicy/">
+            Cloudflare&rsquo;s privacy policy
+          </a>
+          )
+        </li>
         <li>Google (only if you opt in to the Sheets export)</li>
       </ul>
 

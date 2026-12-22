@@ -37,7 +37,8 @@ export async function updateSession(request: NextRequest) {
   // IMPORTANT: If you remove getClaims() and you use server-side rendering
   // with the Supabase client, your users may be randomly logged out.
   const { data } = await supabase.auth.getClaims()
-  const user = data?.claims as { sub?: string } | undefined
+  const user = data?.claims as { sub?: string; is_anonymous?: boolean } | undefined
+  const isAnonymous = user?.is_anonymous === true
 
   const pathname = request.nextUrl.pathname
 
@@ -63,6 +64,9 @@ export async function updateSession(request: NextRequest) {
     !user &&
     !isApiRoute &&
     pathname !== '/' &&
+    // Link-preview crawlers fetch the OG image signed-out. Exact match only;
+    // the `app/opengraph-image.tsx` route arrives in a later prompt.
+    pathname !== '/opengraph-image' &&
     !pathname.startsWith('/login') &&
     !pathname.startsWith('/auth') &&
     !pathname.startsWith('/legal')
@@ -190,8 +194,11 @@ export async function updateSession(request: NextRequest) {
   forwardedHeaders.delete('x-user-role')
   forwardedHeaders.delete('x-member-exists')
   forwardedHeaders.delete('x-landing')
+  // `x-user-anon` is consumed by the root layout's demo banner.
+  forwardedHeaders.delete('x-user-anon')
   if (userId) forwardedHeaders.set('x-user-id', userId)
   if (role) forwardedHeaders.set('x-user-role', role)
+  if (userId && isAnonymous) forwardedHeaders.set('x-user-anon', '1')
   if (userId && isPageRoute) {
     forwardedHeaders.set('x-member-exists', memberExists ? '1' : '0')
   }

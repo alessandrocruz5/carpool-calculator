@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { requireAuth } from "@/lib/auth/requireDriver";
+import { rejectAnonymous, requireAuth } from "@/lib/auth/requireDriver";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,8 @@ export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const auth = await requireAuth(supabase);
   if (!auth.ok) return auth.response;
+  const demo = await rejectAnonymous(supabase);
+  if (!demo.ok) return demo.response;
 
   const body = (await req.json().catch(() => ({}))) as { email?: string };
   const newEmail = (body.email ?? "").trim().toLowerCase();
