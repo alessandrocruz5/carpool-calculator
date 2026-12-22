@@ -287,6 +287,57 @@ describe("POST /api/members", () => {
   });
 });
 
+describe("anonymous (demo) sessions", () => {
+  function anon() {
+    const supa = setSupa({
+      tables: { members: [{ data: { role: "driver" }, error: null }] },
+    });
+    supa.getClaims.mockResolvedValue({
+      data: { claims: { sub: "u1", is_anonymous: true } },
+    } as never);
+    return supa;
+  }
+
+  it("POST is rejected with 403 and sends no invite", async () => {
+    const supa = anon();
+    const res = await POST(
+      new Request("http://t/api/members", {
+        method: "POST",
+        body: JSON.stringify({ email: "a@b.com", role: "passenger" }),
+      })
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_available_in_demo" });
+    expect(supa.rpcCalls()).toHaveLength(0);
+    expect(inviteCalls).toHaveLength(0);
+  });
+
+  it("PATCH is rejected with 403 and updates nothing", async () => {
+    const supa = anon();
+    const res = await PATCH(
+      new Request("http://t/api/members", {
+        method: "PATCH",
+        body: JSON.stringify({ userId: "u2", role: "both" }),
+      })
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_available_in_demo" });
+    // only requireGroupDriver's role check; no update or passengers write
+    expect(supa.fromMock.mock.calls).toHaveLength(1);
+  });
+
+  it("DELETE is rejected with 403 and deletes nothing", async () => {
+    const supa = anon();
+    const res = await DELETE(
+      new Request("http://t/api/members?userId=u2", { method: "DELETE" })
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_available_in_demo" });
+    // only requireGroupDriver's role check; no target lookup or delete
+    expect(supa.fromMock.mock.calls).toHaveLength(1);
+  });
+});
+
 describe("PATCH /api/members", () => {
   it("changes role as driver", async () => {
     setSupa({

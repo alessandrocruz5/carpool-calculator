@@ -86,6 +86,20 @@ describe("POST /api/sheets/export", () => {
     expect(appendRows).not.toHaveBeenCalled();
   });
 
+  it("rejects anonymous (demo) sessions with 403 and writes nothing", async () => {
+    const supa = setSupa({});
+    supa.getClaims.mockResolvedValue({
+      data: { claims: { sub: "u1", is_anonymous: true } },
+    } as never);
+    const res = await POST(
+      new Request("http://t/api/sheets/export", { method: "POST", body: JSON.stringify(body) })
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_available_in_demo" });
+    expect(appendRows).not.toHaveBeenCalled();
+    expect(replaceRows).not.toHaveBeenCalled();
+  });
+
   it("writes the weekly tab and refreshes the payments tab", async () => {
     setSupa({
       tables: {
