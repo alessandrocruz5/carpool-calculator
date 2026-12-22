@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DemoButton } from "@/components/landing/DemoButton";
 
 // Public marketing/explainer page shown at `/` to signed-out visitors.
 // Self-contained: it brings its own header, footer and CTA so the root
@@ -33,10 +34,11 @@ export function LandingPage() {
             carpool — per leg, with a driver-favored ratio that keeps the person
             behind the wheel fairly rewarded.
           </p>
-          <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <div className="mt-8 flex flex-col sm:flex-row items-center sm:items-start justify-center gap-3">
+            <DemoButton />
             <Link
               href="/auth/login"
-              className="w-full sm:w-auto rounded-lg bg-brand-600 px-6 py-3 text-white font-medium shadow-sm hover:bg-brand-700 transition-colors"
+              className="w-full sm:w-auto rounded-lg border border-slate-300 px-6 py-3 text-center font-medium text-slate-700 hover:bg-slate-50 transition-colors"
             >
               Get started
             </Link>
@@ -99,12 +101,15 @@ export function LandingPage() {
             <p className="mt-3 text-brand-50">
               Create a group, invite your carpool, and let the math take care of itself.
             </p>
-            <Link
-              href="/auth/login"
-              className="mt-7 inline-block rounded-lg bg-white px-6 py-3 font-medium text-brand-700 shadow-sm hover:bg-brand-50 transition-colors"
-            >
-              Get started
-            </Link>
+            <div className="mt-7 flex flex-col items-center gap-4">
+              <Link
+                href="/auth/login"
+                className="inline-block rounded-lg bg-white px-6 py-3 font-medium text-brand-700 shadow-sm hover:bg-brand-50 transition-colors"
+              >
+                Get started
+              </Link>
+              <DemoButton onBrand />
+            </div>
           </div>
         </section>
       </main>
