@@ -20,6 +20,12 @@ export type PersistTripOptions = {
   enforceRetroWindow?: boolean;
 };
 
+/**
+ * Validates and writes a trip (snapshot, legs, riders, payments) for `groupId`.
+ * Callers MUST have already authorized the user as a driver of `groupId`
+ * (e.g. `requireGroupDriver`). Passing an admin/service-role client bypasses
+ * RLS on this money write path, so do that only from trusted server code.
+ */
 export async function persistTrip(
   supabase: SupabaseClient,
   groupId: string,

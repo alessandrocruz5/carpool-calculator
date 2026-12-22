@@ -86,4 +86,19 @@ describe("persistTrip", () => {
       error: "at least one leg is required",
     });
   });
+
+  it("allows editing an existing out-of-window trip with default opts and keeps its snapshot", async () => {
+    const tables = createPathTables();
+    tables.trips = [
+      { data: { id: "t-old", mileage_kml: 12, gas_price_php: 58 }, error: null },
+      { data: { id: "t-old" }, error: null },
+    ] as typeof tables.trips;
+    const supa = makeSupabase({ tables });
+    const result = await persistTrip(client(supa), "g1", oldTrip);
+    expect(result).toEqual({ ok: true, id: "t-old", date: "2026-07-21" });
+    const upsert = supa
+      .callsFor("trips")[1]
+      .find((c) => c.method === "upsert");
+    expect(upsert!.args[0]).toMatchObject({ mileage_kml: 12, gas_price_php: 58 });
+  });
 });
