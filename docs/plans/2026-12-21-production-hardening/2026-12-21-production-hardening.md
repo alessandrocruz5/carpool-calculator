@@ -1,7 +1,7 @@
 ---
 type: plan
 kind: feature
-status: in-progress
+status: done
 repo: carpool-calculator
 delivery: pr
 base: develop
@@ -293,6 +293,29 @@ node -e 'const p=require("./package.json");process.exit(p.dependencies.shadcn?1:
 - **SABAY-57:** revert. Also turn off Anonymous sign-ins in Supabase, which disables the demo even if code is live. The purge reclaims any existing demo users within 25 h.
 - **Phase 0:** env changes can be reverted in Vercel; restoring Supabase needs no rollback.
 
+## Outcome
+Shipped as v2.5.0 (2026-12-22), 8 PRs (#201–#208), 13 prompts, 0 retries.
+- **What shipped:** admin-key fallback, loud health and a fail-open limiter (R2); Sentry/shadcn/audit and edge fixes (R5); the per-visitor anonymous demo with an hourly purge, guarded in the API and SQL (R3); demo UI, OG image and privacy updates (R4, R6); the README and ops runbooks (R4).
+- **Deviations:**
+  - An extra migration `20261221140000_member_writes_reject_anonymous.sql`, because direct PostgREST writes bypassed the RPC guard.
+  - `lib/demo/seed.test.ts` was added.
+  - No title template, to avoid doubled "— Sabay" titles.
+  - Playwright went to 1.66.1 for the ubuntu-26.04 runner.
+  - The RLS work was verified on a local Supabase, because CI's rls-integration has no secrets.
+- **Gotchas:**
+  - CI never verifies RLS or migrations.
+  - `members_update` returns 0 rows for anonymous users, so `.single()` returns a 500 without the route guard.
+  - The `/monitoring` prefix is reserved by the middleware matcher.
+- **Still open (manual, R1/R3/R4):**
+  - Prod checks for all 3 migrations, then turn on CAPTCHA, then the anonymous toggle (see `docs/ops/launch-config.md` §4).
+  - The OG debugger and a demo run in a browser.
+- **Unowned follow-ups:**
+  - RLS secrets and a migration step in CI.
+  - The GoTrue `updateUser({email})` bypass for anonymous users.
+  - No Origin check on `/api/demo/start`.
+  - The Next 16 major (13 audit items left).
+  - The Sentry 11 config moves.
+
 ## Log
 - 2026-12-21: planned. Root causes confirmed live: Supabase paused (keep-alive never reached the DB because of the admin-key name mismatch) and the Upstash DB is gone (rate limiter throws). Decisions: per-visitor demo, defer the Next major, stay on free + harden, Claude runs Phase 0 through MCP.
 - 2026-12-21: revised at the user's request. Added prompt 13 (SABAY-54): a forward migration so `link_member_by_email` rejects anonymous callers, with an RLS test of direct-RPC denial and a normal-driver regression. The historical migration is not edited. SABAY-54 is renamed to "Demo DB guardrails"; prompt 12 now depends on 13; verification adds a body-diff check, a no-historical-edit check and a prod `pg_get_functiondef` check. This replaces the earlier "accepted risk" assumption.
@@ -341,3 +364,7 @@ node -e 'const p=require("./package.json");process.exit(p.dependencies.shadcn?1:
 - 2026-12-22: 11 done (sonnet, 0 retries): app/opengraph-image.tsx (emits exactly /opengraph-image), OG/twitter metadata, privacy Live demo + Resend/Turnstile. Integration fix: dropped title template '%s — Sabay' (5 child pages already end in '— Sabay', would have doubled).
 - 2026-12-22: SABAY-58 PR #207 green; gate: CI only (user); banner sign-up link left as is (user).
 - 2026-12-22: SABAY-58 merged (PR #207, b8411a2).
+- 2026-12-22: SABAY-59 started; rollback point d7779e6fa5f8129dbb35083e827c468d779474b1
+- 2026-12-22: 12 done (sonnet, 0 retries): README portfolio header, launch-config §4 Live demo (3-migration prechecks, skipped-purge check, CAPTCHA order, Upstash), uptime post-mortem, env key renames + NEXT_PUBLIC_SITE_URL.
+- 2026-12-22: SABAY-59 PR #208 green; gate: CI only (user).
+- 2026-12-22: SABAY-59 merged (PR #208, 7528f10). Sprint 10 rolled up as v2.5.0. Plan done.
