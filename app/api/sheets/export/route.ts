@@ -3,7 +3,7 @@ import dayjs from "dayjs";
 import { calcLeg, type CalcSettings, type Route } from "@/lib/calc";
 import { appendRows, replaceRows, type ExportRow } from "@/lib/sheets";
 import { createClient } from "@/lib/supabase/server";
-import { requireGroupDriver } from "@/lib/auth/requireDriver";
+import { rejectAnonymous, requireGroupDriver } from "@/lib/auth/requireDriver";
 import { requireActiveGroupId } from "@/lib/group";
 import { enforceRateLimit, getIdentifier } from "@/lib/rate-limit";
 import { log } from "@/lib/log";
@@ -57,6 +57,8 @@ export async function POST(req: Request) {
   if (!group.ok) return group.response;
   const denied = await requireGroupDriver(supabase, group.groupId);
   if (!denied.ok) return denied.response;
+  const demo = await rejectAnonymous(supabase);
+  if (!demo.ok) return demo.response;
 
   const limited = await enforceRateLimit(
     "sheets:export",

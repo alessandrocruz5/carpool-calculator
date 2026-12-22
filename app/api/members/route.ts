@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fromDbMember } from "@/lib/supabase/mappers";
 import type { DbMember } from "@/lib/supabase/types";
-import { requireGroupDriver } from "@/lib/auth/requireDriver";
+import { rejectAnonymous, requireGroupDriver } from "@/lib/auth/requireDriver";
 import { getActiveGroupId, requireActiveGroupId } from "@/lib/group";
 import { enforceRateLimit, getIdentifier } from "@/lib/rate-limit";
 import { log } from "@/lib/log";
@@ -87,6 +87,8 @@ export async function POST(req: Request) {
   const groupId = groupCheck.groupId;
   const auth = await requireGroupDriver(supabase, groupId);
   if (!auth.ok) return auth.response;
+  const demo = await rejectAnonymous(supabase);
+  if (!demo.ok) return demo.response;
   const limited = await enforceRateLimit(
     "members:invite",
     getIdentifier(req, auth.userId),
@@ -172,6 +174,8 @@ export async function PATCH(req: Request) {
   const groupId = groupCheck.groupId;
   const auth = await requireGroupDriver(supabase, groupId);
   if (!auth.ok) return auth.response;
+  const demo = await rejectAnonymous(supabase);
+  if (!demo.ok) return demo.response;
   const body = (await req.json()) as { userId: string; role: Role };
   if (!body.userId)
     return NextResponse.json({ error: "missing userId" }, { status: 400 });
@@ -234,6 +238,8 @@ export async function DELETE(req: Request) {
   const groupId = groupCheck.groupId;
   const auth = await requireGroupDriver(supabase, groupId);
   if (!auth.ok) return auth.response;
+  const demo = await rejectAnonymous(supabase);
+  if (!demo.ok) return demo.response;
   const { searchParams } = new URL(req.url);
   const userId = searchParams.get("userId");
   if (!userId)
