@@ -322,7 +322,8 @@ describe("anonymous (demo) sessions", () => {
     );
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "not_available_in_demo" });
-    expect(supa.fromMock.mock.calls.filter(([t]) => t !== "members")).toHaveLength(0);
+    // only requireGroupDriver's role check; no update or passengers write
+    expect(supa.fromMock.mock.calls).toHaveLength(1);
   });
 
   it("DELETE is rejected with 403 and deletes nothing", async () => {
@@ -332,8 +333,8 @@ describe("anonymous (demo) sessions", () => {
     );
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "not_available_in_demo" });
-    // only the role check touched `members`; no target lookup/delete
-    expect(supa.fromMock.mock.calls.length).toBeLessThanOrEqual(2);
+    // only requireGroupDriver's role check; no target lookup or delete
+    expect(supa.fromMock.mock.calls).toHaveLength(1);
   });
 });
 
