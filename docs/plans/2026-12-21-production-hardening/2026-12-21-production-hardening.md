@@ -321,3 +321,7 @@ node -e 'const p=require("./package.json");process.exit(p.dependencies.shadcn?1:
   - **Plan-level, unowned:** an anonymous user can call GoTrue `updateUser({ email })` directly, bypassing the change-email route guard (only Supabase's auth email rate limits apply). Pre-existing: there's no same-group check on `trips.car_id`/`driver_user_id`/`gas_price_id`. CI `rls-integration` has no secrets, no migration step and no concurrency group.
 - 2026-12-21: SABAY-54 final gate: CI only (user's choice) on 702b2e7; PR #203 ready to merge.
 - 2026-12-21: SABAY-54 merged (PR #203, 12a959a).
+- 2026-12-22: SABAY-55 started; rollback point 1e959ee.
+- 2026-12-22: 05 done (opus, 0 retries): persistTrip extracted (323 lines moved, 14 error exits 1:1), route tests unchanged and green.
+- 2026-12-22: SABAY-55 code-guardian: APPROVE WITH NITS, 0 blockers; applied 2 should-fixes (edit-path retro test, authz/RLS JSDoc; no Database type exists so client type left as is). CI green.
+- 2026-12-22: SABAY-55 merged (PR #204).
