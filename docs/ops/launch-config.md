@@ -299,7 +299,81 @@ code that sends and verifies the token ships in SABAY-43.
 >    `/api/auth/magic-link` is rejected (e.g. `curl` the endpoint directly
 >    without a token — expect a 4xx).
 
-## 4. Uptime monitoring
+## 4. Live demo (anonymous sign-ins)
+
+The landing page's "Try the live demo" button calls `POST /api/demo/start`,
+which uses Supabase anonymous sign-in and seeds a private "Demo carpool" per
+visitor. `public.purge_stale_demo_users()` runs hourly (at :15) through pg_cron
+as job `demo-purge` and deletes anonymous users older than 24 h, at most 100
+per run. Anonymous users get 403 on invites, change-email and Sheets export.
+
+Responses from `POST /api/demo/start`, for reference:
+
+| Status | Meaning |
+| --- | --- |
+| 200 | `ok`: demo session created and seeded |
+| 409 | `already_signed_in` |
+| 429 | rate limited (`demo:start`, 5/h per IP) |
+| 503 | `demo_unavailable`: anonymous sign-ins are disabled |
+| 500 | `demo_seed_failed` |
+
+### Before enabling
+
+Enable Supabase → **Authentication → Sign In / Providers → Allow anonymous
+sign-ins** only after the demo code is deployed **and** all three demo
+migrations are confirmed applied in prod. Merging the code does not apply
+migrations to prod. Run these in the prod SQL Editor first; if any fails, do
+not enable the toggle:
+
+- [ ] `select pg_get_functiondef('public.link_member_by_email(uuid,text,text)'::regprocedure) ~ 'is_anonymous';` → `true`
+      (`20261221130000_link_member_reject_anonymous.sql`; without it a demo visitor can invite by calling the RPC directly).
+- [ ] `select jobname from cron.job where jobname = 'demo-purge';` → one row
+      (`20261221120000_demo_purge.sql`).
+- [ ] `select with_check from pg_policies where policyname = 'invites_insert';` → must contain `is_anonymous`
+      (`20261221140000_member_writes_reject_anonymous.sql`, which makes `invites_insert`, `members_insert` and `members_update` reject anonymous users).
+
+Also required before enabling:
+
+- [ ] **CAPTCHA (Turnstile) is configured** (see the order below).
+- [ ] **Upstash rate limiting is working.** Demo start is limited to 5/h per IP,
+      but with Upstash down the limiter fails open and the demo endpoint is unthrottled.
+- [ ] Recommended: run the demo seed once against a local Supabase stack
+      (`supabase start`, with anonymous sign-ins enabled locally). CI never
+      verifies RLS: the `rls-integration` job has no secrets and silently skips.
+
+### CAPTCHA order
+
+Set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` in Vercel and redeploy; **then** turn on
+Supabase Attack Protection → CAPTCHA (Turnstile secret). Turning CAPTCHA on
+first breaks password sign-in, magic links **and** the demo. This is the
+Sprint 7 lesson (see §3), now covering one more surface.
+
+### Verify
+
+- `select jobname, schedule from cron.job where jobname = 'demo-purge';`
+- `select count(*) from auth.users where is_anonymous;` stays bounded.
+- Skipped purges: `select count(*) from auth.users where is_anonymous and created_at < now() - interval '48 hours';`
+  A non-zero count means users are being skipped (per-user warnings only reach
+  the Postgres logs). Also inspect `cron.job_run_details` for the `demo-purge`
+  job (`select status, return_message, start_time from cron.job_run_details d join cron.job j using (jobid) where j.jobname = 'demo-purge' order by start_time desc limit 10;`).
+  The purge handles at most 100 users per hourly run, so a large backlog drains over several runs.
+
+### Disable the demo instantly
+
+Turn the anonymous sign-ins toggle off. The button then shows "temporarily
+unavailable" (the endpoint returns 503 `demo_unavailable`).
+
+### Rate limiting (Upstash)
+
+Rate limits (magic links, writes, demo start) are stored in Upstash Redis.
+When Upstash is unreachable the limiter **fails open**: requests go through
+and a throttled `log.error` (at most once every 5 minutes per instance) alerts
+through Sentry. To recover from a deleted or broken DB: create a new Redis
+database at [upstash.com](https://upstash.com), replace **both**
+`UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel
+(Production scope), and redeploy. If either var is unset, rate limiting is a no-op.
+
+## 5. Uptime monitoring
 
 Already documented in [`docs/ops/uptime.md`](./uptime.md) — the API health
 check and homepage monitors described there should be live before opening

@@ -14,7 +14,7 @@ BetterStack is recommended because it offers:
 
 ## Monitors
 
-Replace `<prod-url>` with the production domain (e.g. `carpool-calculator.example.com`).
+Production is `www.sabay.cc` (the apex `sabay.cc` 308-redirects to it).
 
 ### Monitor 1 — API Health Check
 
@@ -23,7 +23,7 @@ Replace `<prod-url>` with the production domain (e.g. `carpool-calculator.exampl
 | Name | `carpool-calculator — API health` |
 | Type | HTTP(S) |
 | Method | `GET` |
-| URL | `https://<prod-url>/api/health` |
+| URL | `https://www.sabay.cc/api/health` |
 | Check interval | **1 minute** |
 | Expected status | `200` |
 | Alert condition | **2 consecutive failures** |
@@ -37,7 +37,7 @@ Replace `<prod-url>` with the production domain (e.g. `carpool-calculator.exampl
 | Name | `carpool-calculator — Homepage` |
 | Type | HTTP(S) |
 | Method | `GET` |
-| URL | `https://<prod-url>/` |
+| URL | `https://www.sabay.cc/` |
 | Check interval | **5 minutes** |
 | Expected status | `200` |
 | Expected body | Response is HTML (e.g. contains `<html`) |
@@ -50,7 +50,9 @@ Replace `<prod-url>` with the production domain (e.g. `carpool-calculator.exampl
 - **Why:** Supabase free tier pauses a project after 7 days of inactivity. A paused project takes the whole app down until someone restores it by hand.
 - **What:** the Vercel cron in `vercel.json` calls `GET /api/health` daily at `0 1 * * *` (01:00 UTC / 09:00 PHT). The route pings the DB with a `settings` select.
 - **Public by design:** `/api/health` is deliberately public. `lib/supabase/middleware.ts` never redirects `/api/*` to the login page, and the route returns only status JSON.
-- **Verify:** Vercel → Settings → Cron Jobs lists `/api/health` (use "Run" to trigger it once and expect `200`). Supabase → Logs → API shows the daily request.
+- **Verify:** Vercel → Cron Jobs → Run, then `curl -s https://www.sabay.cc/api/health` must return 200 with `db:"ok"`. A 503 now pages through Sentry.
+- **Monitor 1 is required, not optional.** It is the second keep-alive and the only outside-in alarm; if the Vercel cron silently fails, it is the only thing that notices.
+- **Post-mortem (2026-12-21):** the daily cron called `/api/health`, but the route threw before touching the DB: prod had `SUPABASE_SECRET_KEY` while the code read only `SUPABASE_SERVICE_ROLE_KEY`, and it returned 503 silently. The Supabase free-tier project paused. Separately, the Upstash DB disappeared and the rate limiter threw on every write and magic-link request. Fixes: the admin client now accepts either key name, `/api/health` `log.error`s on any 503 (which pages through Sentry), and the limiter fails open. **Lesson: "the cron ran" isn't verification. Check for a 200 and `db:"ok"`.**
 - **Limits:** the cron runs only on the Production deployment (not staging or previews), and it cannot wake a project that is already paused. Restore that from the Supabase dashboard.
 
 ## Alert Channels
@@ -85,7 +87,7 @@ When an alert fires:
 
 1. Open the BetterStack incident page linked in the alert email.
 2. Check the latest deploy in the hosting provider dashboard — recent deploy = likely cause.
-3. Hit `https://<prod-url>/api/health` manually to confirm.
+3. Hit `https://www.sabay.cc/api/health` manually to confirm.
 4. Check application logs and the upstream database/provider status pages.
 5. If unable to recover within 15 minutes, roll back to the previous deploy.
 6. After resolution, file a brief postmortem note in `docs/ops/incidents/`.
