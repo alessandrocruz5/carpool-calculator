@@ -325,3 +325,9 @@ node -e 'const p=require("./package.json");process.exit(p.dependencies.shadcn?1:
 - 2026-12-22: 05 done (opus, 0 retries): persistTrip extracted (323 lines moved, 14 error exits 1:1), route tests unchanged and green.
 - 2026-12-22: SABAY-55 code-guardian: APPROVE WITH NITS, 0 blockers; applied 2 should-fixes (edit-path retro test, authz/RLS JSDoc; no Database type exists so client type left as is). CI green.
 - 2026-12-22: SABAY-55 merged (PR #204).
+- 2026-12-22: SABAY-56 started; rollback point 082dbda.
+- 2026-12-22: 06 done (sonnet, 0 retries): isRequestAnonymous (cached claims) + rejectAnonymous 403 not_available_in_demo; 4 unit tests.
+- 2026-12-22: 07 done (sonnet, 0 retries): rejectAnonymous on members POST/PATCH/DELETE (PATCH/DELETE per SABAY-54 downstream note), sheets export POST, change-email POST; 4 new route tests (change-email has no test file).
+- 2026-12-22: 08 done (opus, 0 retries): middleware forwards server-set x-user-anon (client copy always stripped), signed-out /opengraph-image exact-match bypass; 6 new tests.
+- 2026-12-22: SABAY-56 code-guardian: APPROVE WITH NITS, 0 blockers; applied 2 should-fixes (exact from() counts in anon PATCH/DELETE tests). Nits left: change-email has no test file; isRequestAnonymous makes a 2nd getClaims call per guarded request.
+- 2026-12-22: SABAY-56 merged (PR #205, 950136b).
