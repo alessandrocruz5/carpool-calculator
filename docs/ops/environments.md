@@ -24,8 +24,8 @@ the matching dev-branch secret. `shared` = same value across tiers.
 | ------------------------------------- | ---------- | ------- | ------- | --------------------------------------------------------------------- |
 | `NEXT_PUBLIC_SUPABASE_URL`            | prod       | dev     | dev     | URL flips per Supabase branch                                         |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`| prod       | dev     | dev     | `sb_publishable_*`                                                    |
-| `SUPABASE_SERVICE_ROLE_KEY`           | prod       | dev     | dev     | `sb_secret_*`, server-only                                            |
-| `NEXT_PUBLIC_SITE_URL`                | ✓          | ✓       | auto    | Preview uses Vercel's `VERCEL_URL`                                    |
+| `SUPABASE_SECRET_KEY`                 | prod       | dev     | dev     | `sb_secret_*`, server-only. Legacy `SUPABASE_SERVICE_ROLE_KEY` still accepted (secret key wins) |
+| `NEXT_PUBLIC_SITE_URL`                | ✓          | ✓       | auto    | Preview uses Vercel's `VERCEL_URL`. Also the base URL for OG/Twitter metadata (optional; defaults to `https://www.sabay.cc`) |
 | `VAPID_PUBLIC_KEY`                    | shared     | shared  | shared  | Same keypair across tiers; subscriptions are per-user                 |
 | `VAPID_PRIVATE_KEY`                   | shared     | shared  | shared  | Server-only                                                           |
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL`        | prod       | dev     | —       | Previews don't write to Sheets                                        |
@@ -34,7 +34,7 @@ the matching dev-branch secret. `shared` = same value across tiers.
 | `SENTRY_AUTH_TOKEN`                   | shared     | shared  | shared  | For source-map upload at build time                                   |
 | `UPSTASH_REDIS_REST_URL`              | prod       | dev     | dev     | Rate-limit store                                                      |
 | `UPSTASH_REDIS_REST_TOKEN`            | prod       | dev     | dev     |                                                                       |
-| `CRON_SECRET`                         | prod       | dev     | —       | Shared secret for `/api/cron/*` endpoints                             |
+| `CRON_SECRET`                         | prod       | dev     | —       | Required for `/api/push/send`. Was **missing** in prod as of 2026-12-21 and had to be set |
 
 Vercel scopes env vars by Production / Preview / Development. Staging uses
 the **Preview** scope with a `VERCEL_ENV=preview` check plus a custom
