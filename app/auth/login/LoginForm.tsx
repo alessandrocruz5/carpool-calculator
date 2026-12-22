@@ -220,6 +220,9 @@ export default function LoginForm() {
         {" "}and{" "}
         <Link href="/legal/privacy" className="underline">Privacy Policy</Link>.
       </p>
+      <p className="text-xs text-slate-500 text-center">
+        Just looking? <Link href="/" className="underline">Try the live demo</Link>.
+      </p>
     </div>
   );
 }
