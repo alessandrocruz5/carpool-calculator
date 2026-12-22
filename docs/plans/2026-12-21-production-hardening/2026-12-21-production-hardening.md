@@ -336,3 +336,8 @@ node -e 'const p=require("./package.json");process.exit(p.dependencies.shadcn?1:
 - 2026-12-22: SABAY-57 code-guardian: APPROVE WITH NITS, 0 blockers; applied should-fix 1 (seed:trip stage no longer carries raw DB error). Open: seed.test.ts (outside declared files), nits (Origin check, half-seeded retry, paid_at uses today).
 - 2026-12-22: SABAY-57 should-fix 2 applied: lib/demo/seed.test.ts (11 tests; user-approved extra file).
 - 2026-12-22: SABAY-57 merged (PR #206, d239b82).
+- 2026-12-22: SABAY-58 started; rollback point b3c5357f481e3470373d08a8324e19f10cf500fa
+- 2026-12-22: 10 done (sonnet, 0 retries): DemoButton (hero + footer, onBrand variant), DemoBanner in authed shell via x-user-anon, login demo link. Note: banner 'Exit demo & sign up' links to /auth/login without signing out first (middleware lets /auth through; anon data purged anyway).
+- 2026-12-22: 11 done (sonnet, 0 retries): app/opengraph-image.tsx (emits exactly /opengraph-image), OG/twitter metadata, privacy Live demo + Resend/Turnstile. Integration fix: dropped title template '%s — Sabay' (5 child pages already end in '— Sabay', would have doubled).
+- 2026-12-22: SABAY-58 PR #207 green; gate: CI only (user); banner sign-up link left as is (user).
+- 2026-12-22: SABAY-58 merged (PR #207, b8411a2).
