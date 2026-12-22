@@ -331,3 +331,8 @@ node -e 'const p=require("./package.json");process.exit(p.dependencies.shadcn?1:
 - 2026-12-22: 08 done (opus, 0 retries): middleware forwards server-set x-user-anon (client copy always stripped), signed-out /opengraph-image exact-match bypass; 6 new tests.
 - 2026-12-22: SABAY-56 code-guardian: APPROVE WITH NITS, 0 blockers; applied 2 should-fixes (exact from() counts in anon PATCH/DELETE tests). Nits left: change-email has no test file; isRequestAnonymous makes a 2nd getClaims call per guarded request.
 - 2026-12-22: SABAY-56 merged (PR #205, 950136b).
+- 2026-12-22: SABAY-57 build started; rollback point bc00992ca7e6ee1306353a89d3405c79cb151c56
+- 2026-12-22: 09 done (opus, 0 retries): lib/demo/seed.ts + POST /api/demo/start (anon sign-in, bearer-client seed via create_group/persistTrip, no admin client); 7 route tests. cars has no group_id.
+- 2026-12-22: SABAY-57 code-guardian: APPROVE WITH NITS, 0 blockers; applied should-fix 1 (seed:trip stage no longer carries raw DB error). Open: seed.test.ts (outside declared files), nits (Origin check, half-seeded retry, paid_at uses today).
+- 2026-12-22: SABAY-57 should-fix 2 applied: lib/demo/seed.test.ts (11 tests; user-approved extra file).
+- 2026-12-22: SABAY-57 merged (PR #206, d239b82).
