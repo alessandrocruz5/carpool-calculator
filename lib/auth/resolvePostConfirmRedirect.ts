@@ -1,4 +1,11 @@
 /**
+ * Where a password-recovery link lands. `/auth/confirm` sends every recovery
+ * link here directly, bypassing `resolvePostConfirmRedirect` (which would send
+ * a 0-group user to /onboarding first).
+ */
+export const RESET_PASSWORD_PATH = "/auth/reset-password";
+
+/**
  * Returns `true` when `next` is a safe same-origin relative path.
  *
  * Rules:

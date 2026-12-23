@@ -6,11 +6,19 @@ type AuthError = { name?: string; code?: string; message: string } | null;
 const state: {
   exchange: AuthError;
   verify: AuthError;
+  redirectType: string | null;
   userId: string | null;
   memberships: unknown[];
-} = { exchange: null, verify: null, userId: "user-1", memberships: [{ group_id: "g1" }] };
+} = {
+  exchange: null,
+  verify: null,
+  redirectType: null,
+  userId: "user-1",
+  memberships: [{ group_id: "g1" }],
+};
 
 const exchangeCodeForSession = vi.fn(async (_code: string) => ({
+  data: { redirectType: state.redirectType },
   error: state.exchange,
 }));
 const verifyOtp = vi.fn(async (_args: unknown) => ({ error: state.verify }));
@@ -51,10 +59,22 @@ function errorCode(res: Response): string | null {
   return loc ? new URL(loc).searchParams.get("error") : null;
 }
 
+/** The `?flow=` marker the route added to its error redirect, if any. */
+function flow(res: Response): string | null {
+  const loc = res.headers.get("location");
+  return loc ? new URL(loc).searchParams.get("flow") : null;
+}
+
+/** The pathname the route redirected the browser to. */
+function pathname(res: Response): string {
+  return new URL(res.headers.get("location")!).pathname;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   state.exchange = null;
   state.verify = null;
+  state.redirectType = null;
   state.userId = "user-1";
   state.memberships = [{ group_id: "g1" }];
 });
@@ -169,5 +189,75 @@ describe("GET /auth/confirm", () => {
     await get("?code=super-secret-code");
     const logged = JSON.stringify([logWarn.mock.calls, logError.mock.calls]);
     expect(logged).not.toContain("super-secret-code");
+  });
+
+  describe("password recovery", () => {
+    it("sends a recovery code (redirectType recovery) to the reset page", async () => {
+      state.redirectType = "recovery";
+      expect(pathname(await get("?code=abc"))).toBe("/auth/reset-password");
+    });
+
+    it("sends a 0-group user to the reset page, not onboarding", async () => {
+      state.redirectType = "recovery";
+      state.memberships = [];
+      expect(pathname(await get("?code=abc"))).toBe("/auth/reset-password");
+    });
+
+    it("sends a token_hash recovery link to the reset page", async () => {
+      const res = await get("?token_hash=h&type=recovery");
+      expect(verifyOtp).toHaveBeenCalledWith({ type: "recovery", token_hash: "h" });
+      expect(pathname(res)).toBe("/auth/reset-password");
+    });
+
+    it("honours next=/auth/reset-password when the type is unknown", async () => {
+      const res = await get("?code=abc&next=%2Fauth%2Freset-password");
+      expect(pathname(res)).toBe("/auth/reset-password");
+    });
+
+    it("marks an expired token_hash recovery link with flow=recovery", async () => {
+      state.verify = { message: "Token has expired or is invalid" };
+      const res = await get("?token_hash=h&type=recovery");
+      expect(errorCode(res)).toBe("expired");
+      expect(flow(res)).toBe("recovery");
+    });
+
+    it("marks a wrong-browser recovery code with flow=recovery", async () => {
+      state.exchange = {
+        name: "AuthPKCECodeVerifierMissingError",
+        code: "pkce_code_verifier_not_found",
+        message: "PKCE code verifier not found in storage.",
+      };
+      const res = await get("?code=abc&next=%2Fauth%2Freset-password");
+      expect(errorCode(res)).toBe("wrong_browser");
+      expect(flow(res)).toBe("recovery");
+    });
+
+    it("marks a grant-less recovery link with flow=recovery", async () => {
+      const res = await get("?next=%2Fauth%2Freset-password");
+      expect(errorCode(res)).toBe("incomplete");
+      expect(flow(res)).toBe("recovery");
+    });
+
+    it("adds no flow to a non-recovery failure", async () => {
+      state.exchange = { message: "Token has expired or is invalid" };
+      const res = await get("?code=abc123");
+      expect(errorCode(res)).toBe("expired");
+      expect(flow(res)).toBeNull();
+    });
+
+    it("leaves a normal magic link unaffected", async () => {
+      expect(pathname(await get("?token_hash=h&type=magiclink"))).toBe("/");
+    });
+
+    // The default {{ .ConfirmationURL }} template's most common failure: GoTrue
+    // redirects back to redirect_to, keeping `next`, with the error appended.
+    it("marks an upstream error on a recovery link with flow=recovery", async () => {
+      const res = await get(
+        "?error=access_denied&error_description=Email+link+is+invalid+or+has+expired&next=%2Fauth%2Freset-password"
+      );
+      expect(errorCode(res)).toBe("expired");
+      expect(flow(res)).toBe("recovery");
+      expect(exchangeCodeForSession).not.toHaveBeenCalled();
+    });
   });
 });
