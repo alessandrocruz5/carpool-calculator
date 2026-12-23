@@ -9,6 +9,8 @@ semantic versioning.
 ### Fixed
 - "Driver collects" on Today and in the trip log now shows what the passengers owe. It was showing the
   driver's own share of the cost, which now has its own "Driver share" row.
+- The trip log prices each trip with the mileage saved on it, so its amounts match the saved payments. It
+  was using the mileage in Settings for every trip.
 - The landing page's two-passenger example now shows the real default split: the driver pays 25% and each
   passenger 37.5%, not 75% and 12.5%.
 

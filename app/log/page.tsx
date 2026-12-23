@@ -6,7 +6,7 @@ import { useTrips, type StoredTrip } from "@/lib/store/trips";
 import { useRoster } from "@/lib/store/roster";
 import { useSettings } from "@/lib/store/settings";
 import { usePayments } from "@/lib/store/payments";
-import { calcDay, calcWeek, passengerTotal } from "@/lib/calc";
+import { calcDay, calcWeek, passengerTotal, type CalcSettings } from "@/lib/calc";
 import { weekStart, weekdays, isFriday } from "@/lib/week";
 import { isWithinRetroWindow } from "@/lib/retro";
 import { PHP } from "@/components/PHP";
@@ -14,6 +14,16 @@ import { useToast } from "@/components/Toast";
 import { useIsDriver } from "@/lib/auth/useIsDriver";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { CalendarDays, Inbox } from "lucide-react";
+
+/**
+ * Price a trip with its own frozen mileage when it has one (SABAY-47), so the
+ * amounts match its saved payments. Legacy trips fall back to the live settings.
+ */
+function settingsForTrip(trip: StoredTrip, live: CalcSettings): CalcSettings {
+  return trip.mileageKml != null && trip.mileageKml > 0
+    ? { ...live, mileageKmPerL: trip.mileageKml }
+    : live;
+}
 
 export default function LogPage() {
   const { trips, remove, upsert } = useTrips();
@@ -68,7 +78,7 @@ export default function LogPage() {
             gasPricePhpPerL: t!.gasPrice,
             legs: t!.legs,
           },
-          liveSettings
+          settingsForTrip(t!, liveSettings)
         )
       );
     return calcWeek(calcs);
@@ -422,7 +432,7 @@ export default function LogPage() {
                   gasPricePhpPerL: t.gasPrice,
                   legs: t.legs,
                 },
-                liveSettings
+                settingsForTrip(t, liveSettings)
               );
               const isOpen = open === t.id;
               return (
