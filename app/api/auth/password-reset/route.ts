@@ -10,15 +10,17 @@ export const dynamic = "force-dynamic";
 /**
  * Sends Supabase's password-recovery email. Public and signed-out, like
  * /api/auth/magic-link. The answer must never reveal whether an account
- * exists: GoTrue returns 200 for an unknown address (and sends nothing), and
- * every upstream 429 below is masked for the same reason.
+ * exists: GoTrue returns 200 for an unknown address (and sends nothing), so
+ * every upstream error only a real account can trigger is masked below.
  */
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as {
-    email?: string;
+  // `?? {}` and the typeof check keep a JSON `null` body or a non-string
+  // email a 400 instead of an unhandled TypeError.
+  const body = ((await req.json().catch(() => null)) ?? {}) as {
+    email?: unknown;
     captchaToken?: string;
   };
-  const email = (body.email ?? "").trim().toLowerCase();
+  const email = (typeof body.email === "string" ? body.email : "").trim().toLowerCase();
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
     return NextResponse.json({ error: "invalid email" }, { status: 400 });
   }
@@ -45,7 +47,10 @@ export async function POST(req: Request) {
   });
   if (error) {
     const upstream = (error as { status?: number }).status;
-    const meta = { reason: error.message, status: upstream };
+    const code = (error as { code?: string }).code;
+    // GoTrue's send-time messages can echo the address (e.g. "Email address
+    // "<addr>" is invalid"), so it is cut out before anything is logged.
+    const meta = { reason: error.message.split(email).join("[email]"), code, status: upstream };
     if (upstream === 429) {
       // GoTrue sends nothing for an unknown address, so any upstream 429
       // (`over_email_send_rate_limit`) only fires for a real account: answer
@@ -60,9 +65,21 @@ export async function POST(req: Request) {
       }
       return NextResponse.json({ ok: true });
     }
+    if (
+      code === "email_address_invalid" ||
+      code === "email_address_not_authorized" ||
+      (upstream && upstream >= 500)
+    ) {
+      // These come from the send itself, which GoTrue only attempts for a
+      // real account (an unknown address gets 200 first): surfacing them
+      // would leak existence, e.g. known addresses 500 while SMTP is down.
+      // Answer as if sent; the error log pages Sentry, as for the email cap.
+      log.error("password reset send failed", meta);
+      return NextResponse.json({ ok: true });
+    }
     // Forward any other 4xx (e.g. a rejected CAPTCHA token) like the
-    // magic-link route; a 5xx or status-less error is a genuine send failure
-    // and pages via Sentry. The address is deliberately not logged.
+    // magic-link route; a status-less error (no answer from GoTrue, so
+    // nothing account-specific) is a 500 that pages via Sentry.
     if (upstream && upstream >= 400 && upstream < 500) {
       log.warn("password reset rejected upstream", meta);
       return NextResponse.json({ error: error.message }, { status: upstream });
@@ -72,7 +89,8 @@ export async function POST(req: Request) {
   }
   // Record where the link will send the user back to, so a Redirect URL
   // allowlist substitution can be told apart from the app asking for the
-  // wrong host (see the magic-link route). Not sensitive; no address.
-  log.info("password reset sent", { redirectTo });
+  // wrong host (see the magic-link route). "Requested", not "sent": GoTrue
+  // answers the same for an unknown address and sends nothing. No address.
+  log.info("password reset requested", { redirectTo });
   return NextResponse.json({ ok: true });
 }

@@ -22,6 +22,7 @@ const exchangeCodeForSession = vi.fn(async (_code: string) => ({
   error: state.exchange,
 }));
 const verifyOtp = vi.fn(async (_args: unknown) => ({ error: state.verify }));
+const rpc = vi.fn(async (_fn: string) => ({ data: null, error: null }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
@@ -32,7 +33,7 @@ vi.mock("@/lib/supabase/server", () => ({
         data: { user: state.userId ? { id: state.userId } : null },
       }),
     },
-    rpc: vi.fn(async () => ({ data: null, error: null })),
+    rpc,
     from: () => ({
       select: () => ({
         eq: () => ({ limit: async () => ({ data: state.memberships, error: null }) }),
@@ -195,6 +196,8 @@ describe("GET /auth/confirm", () => {
     it("sends a recovery code (redirectType recovery) to the reset page", async () => {
       state.redirectType = "recovery";
       expect(pathname(await get("?code=abc"))).toBe("/auth/reset-password");
+      // Pending invites are still claimed before the recovery short-circuit.
+      expect(rpc).toHaveBeenCalledWith("claim_member_invite");
     });
 
     it("sends a 0-group user to the reset page, not onboarding", async () => {
@@ -207,6 +210,7 @@ describe("GET /auth/confirm", () => {
       const res = await get("?token_hash=h&type=recovery");
       expect(verifyOtp).toHaveBeenCalledWith({ type: "recovery", token_hash: "h" });
       expect(pathname(res)).toBe("/auth/reset-password");
+      expect(rpc).toHaveBeenCalledWith("claim_member_invite");
     });
 
     it("honours next=/auth/reset-password when the type is unknown", async () => {
@@ -247,6 +251,12 @@ describe("GET /auth/confirm", () => {
 
     it("leaves a normal magic link unaffected", async () => {
       expect(pathname(await get("?token_hash=h&type=magiclink"))).toBe("/");
+    });
+
+    it("still routes a non-recovery link with another next through membership", async () => {
+      expect(pathname(await get("?code=abc&next=%2Faccount"))).toBe("/account");
+      state.memberships = [];
+      expect(pathname(await get("?code=abc&next=%2Faccount"))).toBe("/onboarding");
     });
 
     // The default {{ .ConfirmationURL }} template's most common failure: GoTrue

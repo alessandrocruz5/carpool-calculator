@@ -6,6 +6,20 @@ import { createClient } from "@/lib/supabase/client";
 type Status = "checking" | "no-session" | "ready" | "saving" | "saved";
 
 /**
+ * The session can be gone by submit time (the link opened in two tabs, a
+ * sign-out elsewhere). The form can never succeed then, so it gives way to the
+ * request-a-new-link state instead of an inline "Auth session missing!".
+ */
+function isSessionGone(err: unknown): boolean {
+  const e = err as { name?: string; status?: number; code?: string } | null;
+  return (
+    e?.name === "AuthSessionMissingError" ||
+    e?.status === 401 ||
+    e?.code === "session_not_found"
+  );
+}
+
+/**
  * Where a password-recovery link lands. /auth/confirm has already set a fresh
  * recovery session in cookies; without one (expired or used link, a bare
  * visit, a demo session) there is nothing to reset, so explain and link back.
@@ -13,6 +27,7 @@ type Status = "checking" | "no-session" | "ready" | "saving" | "saved";
 export default function ResetPasswordForm() {
   const [status, setStatus] = useState<Status>("checking");
   const [email, setEmail] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -27,6 +42,7 @@ export default function ResetPasswordForm() {
           return;
         }
         setEmail(data.user.email ?? null);
+        setUserId(data.user.id);
         setStatus("ready");
       } catch {
         // Never leave the page stuck on "Checking your link…".
@@ -49,6 +65,14 @@ export default function ResetPasswordForm() {
     setStatus("saving");
     try {
       const supabase = createClient();
+      // Re-check at submit: the browser's session may have changed since the
+      // page loaded (a demo started, or another account signed in, in another
+      // tab). Never change a password for anyone but the user shown above.
+      const { data } = await supabase.auth.getUser();
+      if (!data.user || data.user.is_anonymous === true || data.user.id !== userId) {
+        setStatus("no-session");
+        return;
+      }
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
       // The user chose this (plan decision R5): end every other session so a compromised
@@ -59,6 +83,10 @@ export default function ResetPasswordForm() {
       setStatus("saved");
       window.location.assign("/"); // full reload so middleware routes to /groups or /onboarding as needed
     } catch (err) {
+      if (isSessionGone(err)) {
+        setStatus("no-session");
+        return;
+      }
       // Supabase's messages are user-readable (same password, weak/leaked, too short).
       setStatus("ready");
       setErrMsg(err instanceof Error ? err.message : "Couldn't update password.");

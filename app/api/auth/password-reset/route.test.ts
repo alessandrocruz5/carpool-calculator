@@ -4,7 +4,7 @@ import { makeSupabase } from "@/lib/test/supabase-mock";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { log } from "@/lib/log";
 
-type ResetResult = { error: { message: string; status?: number } | null };
+type ResetResult = { error: { message: string; status?: number; code?: string } | null };
 
 const supaState: {
   client: { auth: { resetPasswordForEmail: ReturnType<typeof vi.fn> } } | null;
@@ -61,6 +61,13 @@ describe("POST /api/auth/password-reset", () => {
     const reset = setSupa();
     const res = await post({ email: "not-an-email" });
     expect(res.status).toBe(400);
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it("answers 400, not a crash, for a non-string email or a null body", async () => {
+    const reset = setSupa();
+    expect((await post({ email: 123 })).status).toBe(400);
+    expect((await post(null)).status).toBe(400);
     expect(reset).not.toHaveBeenCalled();
   });
 
@@ -125,6 +132,35 @@ describe("POST /api/auth/password-reset", () => {
     expect((await res.json()).error).toBe("captcha protection: invalid token");
   });
 
+  // During an SMTP outage GoTrue 500s only for real accounts (an unknown
+  // address gets 200 before any send), so a 5xx must not reach the client.
+  it("masks an upstream 5xx as ok but escalates it to error", async () => {
+    setSupa({ error: { message: "Error sending recovery email", status: 503 } });
+    const res = await post({ email: "ana@example.com" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(log.error).toHaveBeenCalledWith(
+      "password reset send failed",
+      expect.objectContaining({ status: 503 })
+    );
+  });
+
+  it.each(["email_address_invalid", "email_address_not_authorized"])(
+    "masks the send-time %s rejection as ok and redacts the address",
+    async (code) => {
+      setSupa({
+        error: { message: 'Email address "ana@example.com" is invalid', status: 400, code },
+      });
+      const res = await post({ email: "ana@example.com" });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
+      expect(log.error).toHaveBeenCalledWith(
+        "password reset send failed",
+        expect.objectContaining({ code, reason: 'Email address "[email]" is invalid' })
+      );
+    }
+  );
+
   it("maps a status-less Supabase error to a 500 and logs an error", async () => {
     setSupa({ error: { message: "boom" } });
     const res = await post({ email: "ana@example.com" });
@@ -138,6 +174,10 @@ describe("POST /api/auth/password-reset", () => {
     const res = await post({ email: "ana@example.com" });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
+    expect(log.info).toHaveBeenCalledWith(
+      "password reset requested",
+      expect.objectContaining({ redirectTo: expect.stringContaining("/auth/confirm") })
+    );
   });
 
   it("never puts the email address in the logs", async () => {
@@ -148,6 +188,24 @@ describe("POST /api/auth/password-reset", () => {
     setSupa({ error: { message: "boom" } });
     await post({ email: "ana@example.com" });
     setSupa({ error: { message: "email rate limit exceeded", status: 429 } });
+    await post({ email: "ana@example.com" });
+    setSupa({
+      error: {
+        message: "For security purposes, you can only request this after 60 seconds.",
+        status: 429,
+      },
+    });
+    await post({ email: "ana@example.com" });
+    // An upstream message that echoes the address must be redacted too.
+    setSupa({
+      error: {
+        message: 'Email address "ana@example.com" is invalid',
+        status: 400,
+        code: "email_address_invalid",
+      },
+    });
+    await post({ email: "ana@example.com" });
+    setSupa({ error: { message: "Error sending recovery email", status: 500 } });
     await post({ email: "ana@example.com" });
     const logged = JSON.stringify([
       vi.mocked(log.info).mock.calls,
