@@ -8,3 +8,10 @@ test("home page loads", async ({ page }) => {
   expect(response!.status(), "final response status").toBeLessThan(500);
   await expect(page).toHaveURL(/\/(auth\/login)?$/);
 });
+
+test("reset-password page explains an expired link when signed out", async ({ page }) => {
+  const response = await page.goto("/auth/reset-password");
+  expect(response!.status()).toBeLessThan(500);
+  await expect(page).toHaveURL(/\/auth\/reset-password$/);
+  await expect(page.getByRole("link", { name: "Request a new reset link" })).toBeVisible();
+});

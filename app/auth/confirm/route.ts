@@ -1,7 +1,10 @@
 import { type EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { resolvePostConfirmRedirect } from "@/lib/auth/resolvePostConfirmRedirect";
+import {
+  RESET_PASSWORD_PATH,
+  resolvePostConfirmRedirect,
+} from "@/lib/auth/resolvePostConfirmRedirect";
 import { log } from "@/lib/log";
 
 type ErrorCode = "expired" | "invalid" | "used" | "wrong_browser" | "incomplete";
@@ -41,9 +44,12 @@ function classifyUpstream(error: UpstreamError): ErrorCode {
   return classifyError(error.message);
 }
 
-function errorRedirect(request: NextRequest, code: ErrorCode) {
+function errorRedirect(request: NextRequest, code: ErrorCode, recovery: boolean) {
   const url = new URL("/auth/error", request.url);
   url.searchParams.set("error", code);
+  // Lets the error page show recovery copy and a "request a new reset link"
+  // button instead of the sign-in-link wording.
+  if (recovery) url.searchParams.set("flow", "recovery");
   return NextResponse.redirect(url);
 }
 
@@ -75,6 +81,10 @@ export async function GET(request: NextRequest) {
   const errorParam =
     searchParams.get("error") ?? searchParams.get("error_code");
   const errorDescription = searchParams.get("error_description");
+  // Known *before* verification, so a failure can still be routed to recovery
+  // copy. On the `code` path the type is otherwise only learned from a
+  // successful exchange (`redirectType`), which a failed one never reports.
+  const recoveryHint = type === "recovery" || next === RESET_PASSWORD_PATH;
 
   // Which grant the link carried, for the logs. Never log the values —
   // `code` and `token_hash` are live single-use credentials.
@@ -87,14 +97,15 @@ export async function GET(request: NextRequest) {
       grant,
       reason: errorDescription ?? errorParam,
     });
-    return errorRedirect(request, classified);
+    return errorRedirect(request, classified, recoveryHint);
   }
 
   const supabase = await createClient();
 
   let confirmed = false;
+  let redirectedRecovery = false;
   if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) {
       const classified = classifyUpstream(error as UpstreamError);
       logFailure(classified, {
@@ -103,8 +114,12 @@ export async function GET(request: NextRequest) {
         reason: error.message,
         upstreamCode: (error as UpstreamError).code,
       });
-      return errorRedirect(request, classified);
+      return errorRedirect(request, classified, recoveryHint);
     }
+    // auth-js returns `redirectType` at runtime (GoTrueClient.js:1495) but its
+    // d.ts types the data as { user, session } only, so read it through a cast.
+    redirectedRecovery =
+      (data as { redirectType?: string | null } | null)?.redirectType === "recovery";
     confirmed = true;
   } else if (token_hash && type) {
     const { error } = await supabase.auth.verifyOtp({ type, token_hash });
@@ -117,7 +132,7 @@ export async function GET(request: NextRequest) {
         reason: error.message,
         upstreamCode: (error as UpstreamError).code,
       });
-      return errorRedirect(request, classified);
+      return errorRedirect(request, classified, recoveryHint);
     }
     confirmed = true;
   }
@@ -125,6 +140,15 @@ export async function GET(request: NextRequest) {
   if (confirmed) {
     // Claim any pending invites before we decide where to send the user.
     await supabase.rpc("claim_member_invite");
+
+    // A recovery link always lands on the reset page, whatever the user's
+    // membership: resolvePostConfirmRedirect would send a 0-group user to
+    // /onboarding and drop `next`. Honouring `next === RESET_PASSWORD_PATH` on
+    // a non-recovery link only lands a signed-in user on a set-password page,
+    // the same power /account already gives, so it isn't an escalation.
+    if (recoveryHint || redirectedRecovery) {
+      return NextResponse.redirect(new URL(RESET_PASSWORD_PATH, request.url));
+    }
 
     // Route based on group membership:
     //   0 groups  → /onboarding (new user, needs to create or join a group)
@@ -148,5 +172,5 @@ export async function GET(request: NextRequest) {
     grant,
     hasType: type !== null,
   });
-  return errorRedirect(request, "incomplete");
+  return errorRedirect(request, "incomplete", recoveryHint);
 }
