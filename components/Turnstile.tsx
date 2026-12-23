@@ -1,4 +1,5 @@
 "use client";
+import * as Sentry from "@sentry/nextjs";
 import Script from "next/script";
 import {
   forwardRef,
@@ -20,9 +21,10 @@ type TurnstileRenderOpts = {
   "error-callback"?: () => void;
 };
 
+// No `ready()` here on purpose: next/script injects api.js as an async script,
+// and Turnstile throws on `turnstile.ready()` whenever api.js loaded async.
 type TurnstileApi = {
-  ready: (cb: () => void) => void;
-  render: (el: HTMLElement, opts: TurnstileRenderOpts) => string;
+  render:(el: HTMLElement, opts: TurnstileRenderOpts) => string;
   reset: (widgetId?: string) => void;
   remove: (widgetId?: string) => void;
 };
@@ -78,21 +80,25 @@ export const Turnstile = forwardRef<TurnstileHandle, TurnstileProps>(
 
       // The Turnstile API may already be cached from a previous mount (e.g. an
       // auth-mode switch), in which case next/script's one-shot `onLoad` never
-      // fires again. Poll for the global instead of relying on it, then render
-      // via `ready()` (fires immediately when the API is already initialized).
+      // fires again. Poll for the global instead of relying on it. With
+      // render=explicit, `render()` is usable as soon as the global exists.
       const setup = (): boolean => {
         if (!window.turnstile) return false;
-        window.turnstile.ready(() => {
-          const container = containerRef.current;
-          if (cancelled || widgetIdRef.current || !container || !window.turnstile)
-            return;
+        const container = containerRef.current;
+        if (cancelled || widgetIdRef.current || !container) return true;
+        try {
           widgetIdRef.current = window.turnstile.render(container, {
             sitekey: SITE_KEY,
             callback: (token) => onTokenRef.current(token),
             "expired-callback": () => onTokenRef.current(null),
             "error-callback": () => onTokenRef.current(null),
           });
-        });
+        } catch (err) {
+          // A throw from inside an effect reaches the route error boundary and
+          // takes the whole page down; show the widget's own failure note.
+          Sentry.captureException(err);
+          setFailed(true);
+        }
         return true;
       };
 
