@@ -6,7 +6,7 @@ export const metadata: Metadata = {
 };
 
 const CONTACT_EMAIL = "alessandrorafaelcruz@gmail.com";
-const LAST_UPDATED = "December 21, 2026";
+const LAST_UPDATED = "December 23, 2026";
 
 export default function PrivacyPage() {
   return (
@@ -98,7 +98,7 @@ export default function PrivacyPage() {
         <li>Vercel (hosting &amp; request logs)</li>
         <li>Sentry (error reporting; IP addresses are scrubbed)</li>
         <li>Upstash (rate-limiting counters keyed by email or IP)</li>
-        <li>Resend (sends sign-in and invite emails; processes your email address)</li>
+        <li>Resend (sends sign-in, password-reset and invite emails; processes your email address)</li>
         <li>
           Cloudflare Turnstile (bot protection on sign-in and the demo;
           processes technical signals such as IP address and browser data under{" "}
