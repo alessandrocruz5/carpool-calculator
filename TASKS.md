@@ -1,6 +1,17 @@
 # Carpool Calculator — Sprints
 Status: [ ] planned · [~] in progress · [x] merged · [-] cancelled (excluded from changelog)
 
+## Sprint 11 — Password recovery   (planned 2026-12-23)
+Epic: SABAY-61 · Branch base: `develop` · plan: [[2026-12-23-account-recovery]] · risk: medium · target version: v2.6.0 (MINOR)
+
+A signed-out user who forgot their password can request a reset from the login page with only their email.
+The flow: Supabase recovery email → `/auth/confirm` detects recovery → `/auth/reset-password` → new password,
+then every other session is signed out. The request is enumeration-safe (always `{ok:true}`) and rate-limited
+(3/h per email). No schema change. Audited 2026-12-23 (BLOCK → 9 fixes applied). SABAY-63 needs SABAY-62 merged.
+
+- [x] SABAY-62 — Password recovery: reset API, confirm routing, reset page · Added · plan: [[2026-12-23-account-recovery]] prompts: 01, 02 · depends: — · high-stakes (auth: `/auth/confirm` session routing, password update, session revocation → code-guardian) · model: opus · effort high (merged 2026-12-23, PR #211) — `POST /api/auth/password-reset` `{email, captchaToken?}`: `resetPasswordForEmail` with `redirectTo` `<site>/auth/confirm?next=%2Fauth%2Freset-password`, limiter `auth-password-reset` 3/h per email; answers `200 {ok:true}` for known/unknown emails and for every upstream 429, 5xx and `email_address_invalid|not_authorized` (cooldown → warn, the rest → `log.error`, address redacted), `400` invalid/non-string email, `429` own limiter, other upstream `4xx {error}` forwarded, `500` only when GoTrue gave no status; info log `password reset requested {redirectTo}`. `/auth/confirm` sends recovery links (`type=recovery`, `redirectType` recovery, or `next=RESET_PASSWORD_PATH`) to `/auth/reset-password` after `claim_member_invite`, for 0+ groups; recovery failures add `flow=recovery`. `/auth/reset-password`: no/anonymous session → "This reset link isn't valid anymore" + "Request a new reset link" → `/auth/login?mode=reset`; re-checks the session at submit; `updateUser` → `signOut({scope:"others"})` → `assign("/")`. `RESET_PASSWORD_PATH` exported from `lib/auth/resolvePostConfirmRedirect.ts`. Gate: CI + code-guardian (APPROVE WITH NITS, 0 blockers; should-fixes 1, 2, 4 + nits applied; #2 is a user-approved AC change: upstream 5xx masked as ok). Downstream: SABAY-63 `?mode=reset` and `flow=recovery` are already linked to; prompt 03's route contract corrected (no 500 for send failures); runbook (04) should name the log lines `password reset requested` / `password reset send failed` / `password reset throttled upstream` and say send failures surface only in Sentry, since users always see "sent". Follow-ups (unowned): server/edge Sentry has `sendDefaultPii: true` and no `scrubPII` `beforeSend` (request bodies with email/captchaToken may reach Sentry); local Playwright browsers outdated (e2e verified in CI).
+- [ ] SABAY-63 — Password recovery: "Forgot password?" entry, recovery error copy, runbook · Added · plan: [[2026-12-23-account-recovery]] prompts: 03, 04 · depends: SABAY-62 · model: sonnet · effort medium
+
 ## Sprint 10 — Production hardening + live portfolio demo   (planned 2026-12-21 · released v2.5.0 2026-12-22)
 Epic: — · Branch base: `develop` · plan: [[2026-12-21-production-hardening]] · risk: high
 
