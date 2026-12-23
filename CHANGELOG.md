@@ -6,6 +6,12 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Fixed
+- "Driver collects" on Today and in the trip log now shows what the passengers owe. It was showing the
+  driver's own share of the cost, which now has its own "Driver share" row.
+- The landing page's two-passenger example now shows the real default split: the driver pays 25% and each
+  passenger 37.5%, not 75% and 12.5%.
+
 ## [2.6.0] — 2026-12-23
 
 ### Added

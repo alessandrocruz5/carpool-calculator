@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { calcDay, calcLeg, DEFAULT_SETTINGS, round2 } from "./calc";
+import { calcDay, calcLeg, calcWeek, DEFAULT_SETTINGS, passengerTotal, round2 } from "./calc";
 
 describe("calcLeg", () => {
   const gas = 90;
@@ -553,6 +553,54 @@ describe("penny-accurate allocation (SABAY-32)", () => {
       distanceKm: 20.5,
     };
     expect(calcLeg(input, 91.7, DEFAULT_SETTINGS)).toEqual(calcLeg(input, 91.7, DEFAULT_SETTINGS));
+  });
+});
+
+describe("passengerTotal", () => {
+  // 21 km at 62.5/L = 125 gas + 164 toll + 90 parking = 379, split 25% / 37.5% / 37.5%.
+  const day = calcDay(
+    {
+      date: "2026-06-20",
+      gasPricePhpPerL: 62.5,
+      legs: [{ route: "skyway", passengerIds: ["A", "B"], distanceKm: 21 }],
+    },
+    DEFAULT_SETTINGS
+  );
+
+  it("is what the passengers owe, not the driver's own share", () => {
+    expect(day.legs[0].total).toBe(379);
+    expect(day.driverTotal).toBe(94.74);
+    expect(passengerTotal(day.perPassenger)).toBe(284.26);
+  });
+
+  it("includes detours, which are charged on top of the leg total", () => {
+    const withDetour = calcDay(
+      {
+        date: "2026-06-20",
+        gasPricePhpPerL: 62.5,
+        legs: [
+          {
+            route: "skyway",
+            passengerIds: ["A", "B"],
+            distanceKm: 21,
+            extraKmByRider: { A: 4.2 },
+          },
+        ],
+      },
+      DEFAULT_SETTINGS
+    );
+    expect(withDetour.driverTotal).toBe(94.74);
+    expect(passengerTotal(withDetour.perPassenger)).toBe(309.26);
+  });
+
+  it("sums a whole week", () => {
+    const week = calcWeek([day, day]);
+    expect(week.driverTotal).toBe(189.48);
+    expect(passengerTotal(week.perPassenger)).toBe(568.52);
+  });
+
+  it("is 0 when nobody rode along", () => {
+    expect(passengerTotal({})).toBe(0);
   });
 });
 

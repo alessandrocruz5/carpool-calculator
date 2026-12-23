@@ -1,5 +1,11 @@
 import Link from "next/link";
 import { DemoButton } from "@/components/landing/DemoButton";
+import { DEFAULT_SETTINGS, driverRatio } from "@/lib/calc";
+
+// The example split comes from the app's own defaults so it can't drift from them.
+const EXAMPLE_PASSENGERS = 2;
+const driverPercent = driverRatio(EXAMPLE_PASSENGERS, DEFAULT_SETTINGS) * 100;
+const passengerPercent = (100 - driverPercent) / EXAMPLE_PASSENGERS;
 
 // Public marketing/explainer page shown at `/` to signed-out visitors.
 // Self-contained: it brings its own header, footer and CTA so the root
@@ -58,17 +64,17 @@ export function LandingPage() {
         <section className="max-w-3xl mx-auto px-4 pb-12">
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6">
             <p className="text-sm font-medium text-slate-500">
-              A trip with 2 passengers
+              A trip with {EXAMPLE_PASSENGERS} passengers
             </p>
             <div className="mt-4 space-y-3">
-              <SplitBar label="Driver keeps" percent={75} tone="driver" />
-              <SplitBar label="Passenger 1" percent={12.5} tone="rider" />
-              <SplitBar label="Passenger 2" percent={12.5} tone="rider" />
+              <SplitBar label="Driver pays" percent={driverPercent} tone="driver" />
+              <SplitBar label="Passenger 1" percent={passengerPercent} tone="rider" />
+              <SplitBar label="Passenger 2" percent={passengerPercent} tone="rider" />
             </div>
             <p className="mt-4 text-xs text-slate-500">
               The driver-favored ratio scales with how many people ride: the more
-              passengers share the car, the smaller each share — and the driver&apos;s
-              cut stays fair. Ratios are configurable per group.
+              passengers share the car, the smaller each share, the driver&apos;s
+              included. Ratios are configurable per group.
             </p>
           </div>
         </section>
