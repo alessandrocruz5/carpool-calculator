@@ -82,7 +82,7 @@ Two places can put the wrong host there, and both need to be right:
    (Production scope). It is baked in at build time, so **redeploy** after
    changing it — editing the variable alone does not reach the running build.
 2. **Supabase → Authentication → URL Configuration.** Set **Site URL** to the
-   live origin, and list `<site>/auth/confirm` under **Redirect URLs**.
+   live origin, and list `<site>/auth/confirm**` under **Redirect URLs**.
    Supabase *silently replaces* a `redirect_to` that is not allowlisted with
    its own Site URL, so a correct app can still emit a wrong link. Keep the
    `*.vercel.app` preview pattern in the list if you want preview deployments
@@ -145,8 +145,10 @@ Two fixes, and you probably want both:
 
    Apply the same change to **Invite user** (`type=invite`) and **Change
    Email Address** (`type=email_change`), which route through `/auth/confirm`
-   too. Confirm **Site URL** under **Authentication → URL Configuration** is
-   the live domain — `{{ .SiteURL }}` renders it verbatim into every link.
+   too. For **Reset Password** use `type=recovery&next=/auth/reset-password`
+   (full link under "Password reset emails" below). Confirm **Site URL**
+   under **Authentication → URL Configuration** is the live domain —
+   `{{ .SiteURL }}` renders it verbatim into every link.
 
    Trade-off worth knowing: a `token_hash` link works in any browser, which
    is the point, but that also means anyone holding the URL can use it. Keep
@@ -158,7 +160,7 @@ Two fixes, and you probably want both:
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `used`, or fails on first click | A corporate mail scanner (Outlook Safe Links and similar) fetched the URL first and burned the one-time token | The `token_hash` template change above, plus keep link expiry short |
-| Always invalid, any browser, no verifier error | The redirect target isn't allowlisted, so Supabase never issues a usable code | **Authentication → URL Configuration**: set Site URL and add `<site>/auth/confirm` to Redirect URLs |
+| Always invalid, any browser, no verifier error | The redirect target isn't allowlisted, so Supabase never issues a usable code | **Authentication → URL Configuration**: set Site URL and add `<site>/auth/confirm**` to Redirect URLs |
 | Worked, then stopped after a while | Link expired | Send a fresh one; tune expiry under **Authentication → Email templates** |
 | Link lands on the old Vercel host | `NEXT_PUBLIC_SITE_URL` in Vercel, or Supabase's Site URL, still points at the previous domain | Update both, then redeploy — env var edits do not reach deployments already built |
 
@@ -166,8 +168,9 @@ Two fixes, and you probably want both:
 
 No SMTP credentials or mail code live in this repo. Every email the app
 sends — magic-link sign-in (`/api/auth/magic-link` → `signInWithOtp`),
-group invites (`/api/members` → `admin.inviteUserByEmail`), and email
-changes (`/api/account/change-email` → `updateUser`) — is handed to
+group invites (`/api/members` → `admin.inviteUserByEmail`), password resets
+(`/api/auth/password-reset` → `resetPasswordForEmail`), and email changes
+(`/api/account/change-email` → `updateUser`) — is handed to
 Supabase Auth, which sends it over the SMTP configured above. **So a
 delivery failure is dashboard or Resend configuration, not a code
 change.**
@@ -237,25 +240,94 @@ Then work the common causes:
 | `429` / "email rate limit exceeded" | Supabase Auth's own per-hour email cap, which applies **even with custom SMTP** | Dashboard → **Authentication → Rate Limits** → raise "Emails sent per hour" |
 | Sign-in says "too many requests" but no SMTP error appears | The app's own limit — 3 magic links per hour per address (`/api/auth/magic-link`) — never reached Supabase | Expected; wait out the hour or test with another address |
 | Nothing arrives after ~100 messages in a day | Resend free tier caps at 100/day, 3,000/month | Wait for the reset or upgrade the Resend plan |
-| Email arrives, but the link lands on the wrong host | `NEXT_PUBLIC_SITE_URL` unset, or the redirect is not allowlisted | Set `NEXT_PUBLIC_SITE_URL`, and add `<site>/auth/confirm` under **Authentication → URL Configuration → Redirect URLs** |
+| Email arrives, but the link lands on the wrong host | `NEXT_PUBLIC_SITE_URL` unset, or the redirect is not allowlisted | Set `NEXT_PUBLIC_SITE_URL`, and add `<site>/auth/confirm**` under **Authentication → URL Configuration → Redirect URLs** |
 
 A group invite whose email fails still records a durable membership — the
 invitee is claimed on first sign-in — and `/admin/members` now says so and
 prompts the driver to pass the sign-in link on by hand. Magic-link sign-in
 has no such fallback: if SMTP is down, nobody new can get in.
 
+### Password reset emails
+
+"Forgot password?" on `/auth/login` sends Supabase's **Reset Password**
+email (`/api/auth/password-reset`, 3 per hour per address). The link lands on
+`/auth/confirm`, which recognises a recovery link and sends the user to
+`/auth/reset-password` to choose a new password; every other session of that
+account is then signed out. The response never says whether an account exists.
+
+- [ ] **Authentication → Email Templates → Reset Password**: switch the link to
+      the browser-independent form (recommended — the default
+      `{{ .ConfirmationURL }}` works only in the browser that requested it, so a
+      reset asked for in the installed iOS app and opened from Mail fails as
+      `wrong_browser`):
+
+      ```html
+      <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/auth/reset-password">Reset your password</a>
+      ```
+- [ ] **Authentication → URL Configuration → Redirect URLs**: reset links ask
+      to return to `<site>/auth/confirm?next=%2Fauth%2Freset-password`, so
+      every entry this flow can hit must also match the query string. Use
+      `<site>/auth/confirm**`, as the steps above now say. An entry without
+      the trailing `**` won't match, and a preview pattern ending in `/**`
+      already does. If no entry
+      matches, Supabase silently sends the link to the Site URL root instead,
+      on the same host, which you can only spot by reading the full
+      `redirect_to` (step 1 below).
+- [ ] **Authentication → Sign In / Providers → Email**: **"Require current
+      password when updating"** must be **off**. With it on, Supabase refuses the
+      new password on `/auth/reset-password` (and on `/account` for magic-link
+      users). "Secure password change" may stay on — a recovery session is fresh.
+- [ ] Same page: minimum password length **8 or lower** (the app asks for 8; a
+      higher Supabase minimum still works, its message is shown inline).
+- [ ] Recommended: **Authentication → Emails → Security notifications → Password
+      changed** on, so the owner hears about a reset they didn't make.
+- [ ] CAPTCHA protection (§3) also guards reset requests; the reset form renders
+      the Turnstile widget, so no extra step.
+- [ ] Reset emails share Supabase's "Emails sent per hour" cap and Resend's daily
+      quota with sign-in and invite emails.
+
+**Verify** (production, real account):
+
+1. `/auth/login` → **Forgot password?** → submit the address → "If an account
+   exists…". The email's subject is "Reset your password". Copy the link
+   without clicking it. With the default template, its `redirect_to` must
+   read in full `https://<live host>/auth/confirm?next=%2Fauth%2Freset-password`.
+   A bare `https://<live host>` means the allowlist entry above is missing,
+   even though the host is right. With the `token_hash` template, the link
+   must start with `https://<live host>/auth/confirm?token_hash=` and contain
+   `type=recovery`.
+2. Open it → `/auth/reset-password` → save a new password → you land in the app.
+3. Sign out and sign in with the new password; the old one fails.
+4. A second browser that was signed in loses its session within an hour.
+5. Submit an address with no account: same message, no email arrives.
+
+Failures land on `/auth/error?error=<code>&flow=recovery`; the codes mean the
+same as in "Read the error code first" above.
+
+**Logs.** The user always sees "If an account exists…", so a reset that
+never went out shows up only on the server. Each request logs
+`password reset requested` with the `redirectTo` it asked for (never the
+address). A failed send logs `password reset send failed` (Supabase or
+SMTP down, or the address rejected at send time), and the project-wide
+email cap logs `password reset throttled upstream`; both are errors, and
+Sentry is the only place they surface. The per-user send cooldown logs
+`password reset throttled upstream` too, but only as a warning in the
+Vercel logs.
+
 ## 2. Leaked-password protection
 
 Supabase can reject passwords that appear in known breach databases
-(HaveIBeenPwned k-anonymity check). This app uses magic-link auth only
-(no password sign-in), but the toggle is a cheap, no-downside hardening
-step in case password auth is ever enabled later.
+(HaveIBeenPwned k-anonymity check). Users can set a password (on
+`/account`, or through "Forgot password?") and sign in with it, so this
+check covers every password they choose. Supabase offers it on the Pro
+Plan and above; on the Free plan the toggle is unavailable.
 
 - [ ] Supabase dashboard → **Authentication → Policies** (or **Auth →
       Settings** depending on dashboard version) → enable **"Leaked
       password protection"**.
-- [ ] **Verify**: Supabase dashboard shows the toggle as enabled. No
-      user-facing check needed since this app has no password sign-up flow.
+- [ ] **Verify**: Supabase dashboard shows the toggle as enabled. Then try
+      to save a well-known leaked password (e.g. `password123`) on
+      `/account`; Supabase rejects it.
 
 ## 3. Cloudflare Turnstile (CAPTCHA on sign-in)
 

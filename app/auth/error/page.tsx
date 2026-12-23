@@ -40,6 +40,33 @@ const ERRORS: Record<ErrorCode, { title: string; body: string }> = {
   },
 };
 
+const RECOVERY_ERRORS: Record<ErrorCode, { title: string; body: string }> = {
+  expired: {
+    title: "That reset link has expired",
+    body:
+      "Password reset links are valid for a short time. Request a new one and use it within a few minutes.",
+  },
+  invalid: {
+    title: "That reset link isn't valid",
+    body: "We couldn't recognise that link. Request a new one below.",
+  },
+  used: {
+    title: "That reset link was already used",
+    body:
+      "Each reset link works only once. Request a new one to choose your password.",
+  },
+  wrong_browser: {
+    title: "Open the link where you asked for it",
+    body:
+      "Reset links only work in the browser that requested them. This one was opened somewhere else — often your email app's built-in browser, or the installed Sabay app. Request a new link from here and open it here.",
+  },
+  incomplete: {
+    title: "That reset link came through incomplete",
+    body:
+      "The reset details were missing from the address, which usually means the link was cut short. Try opening it from the email again, or request a new one.",
+  },
+};
+
 function pickError(value: string | string[] | undefined): ErrorCode {
   const v = Array.isArray(value) ? value[0] : value;
   if (v && v in ERRORS) return v as ErrorCode;
@@ -49,21 +76,23 @@ function pickError(value: string | string[] | undefined): ErrorCode {
 export default async function AuthErrorPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string | string[] }>;
+  searchParams: Promise<{ error?: string | string[]; flow?: string | string[] }>;
 }) {
   const params = await searchParams;
   const code = pickError(params.error);
-  const { title, body } = ERRORS[code];
+  const recovery =
+    (Array.isArray(params.flow) ? params.flow[0] : params.flow) === "recovery";
+  const { title, body } = (recovery ? RECOVERY_ERRORS : ERRORS)[code];
 
   return (
     <div className="max-w-sm mx-auto mt-16 space-y-4">
       <h1 className="text-xl font-semibold">{title}</h1>
       <p className="text-sm text-slate-600">{body}</p>
       <Link
-        href="/auth/login"
+        href={recovery ? "/auth/login?mode=reset" : "/auth/login"}
         className="block text-center w-full bg-brand-600 text-white text-sm rounded-lg px-3 py-2"
       >
-        Send a new link
+        {recovery ? "Request a new reset link" : "Send a new link"}
       </Link>
       <p className="text-xs text-slate-500">
         Still stuck?{" "}

@@ -23,10 +23,14 @@ const ERROR_COPY: Record<string, string> = {
   rate_limited: "Too many sign-in attempts. Try again in an hour.",
 };
 
+type Mode = "password" | "magic" | "reset";
+
 export default function LoginForm() {
   const params = useSearchParams();
   const errorParam = params?.get("error") ?? null;
-  const [mode, setMode] = useState<"password" | "magic">("password");
+  const [mode, setMode] = useState<Mode>(
+    params?.get("mode") === "reset" ? "reset" : "password"
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [status, setStatus] = useState<"idle" | "working" | "sent" | "error">(
@@ -43,7 +47,7 @@ export default function LoginForm() {
     }
   }, [errorParam]);
 
-  function switchMode(next: "password" | "magic") {
+  function switchMode(next: Mode) {
     setMode(next);
     setStatus("idle");
     setErrMsg(null);
@@ -69,7 +73,7 @@ export default function LoginForm() {
       setStatus("error");
       setErrMsg(
         err instanceof Error && /invalid login credentials/i.test(err.message)
-          ? "Wrong email or password. If you haven't set a password yet, use the email link option below."
+          ? "Wrong email or password. Forgot it, or never set one? Use “Forgot password?” below."
           : err instanceof Error
           ? err.message
           : "Sign in failed."
@@ -120,12 +124,68 @@ export default function LoginForm() {
     }
   }
 
+  async function sendResetLink(e: React.FormEvent) {
+    e.preventDefault();
+    setStatus("working");
+    setErrMsg(null);
+    try {
+      const res = await fetch("/api/auth/password-reset", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: email.trim(),
+          captchaToken: captchaToken ?? undefined,
+        }),
+      });
+      if (res.status === 429) {
+        throw new Error(
+          "Too many reset requests for this email. Try again in an hour."
+        );
+      }
+      const body = (await res.json().catch(() => null)) as
+        | { ok?: boolean; error?: string }
+        | null;
+      if (!res.ok) {
+        throw new Error(body?.error ?? "Couldn't send the reset link.");
+      }
+      // A 2xx is not enough. fetch follows redirects, so anything that answers
+      // ahead of the route — middleware sending a signed-out API call to the
+      // login page, a proxy or CDN error page — arrives here as a 200 of HTML
+      // and would otherwise show "Check your email" for a link never sent.
+      // Require the route's own acknowledgement.
+      if (!body?.ok) {
+        throw new Error(
+          "The sign-in service didn't respond correctly, so no link was sent. Please try again or contact support."
+        );
+      }
+      setStatus("sent");
+    } catch (err) {
+      // The token is single-use; re-arm the widget so a retry gets a fresh one.
+      turnstileRef.current?.reset();
+      setStatus("error");
+      setErrMsg(err instanceof Error ? err.message : "failed to send link");
+    }
+  }
+
   if (status === "sent") {
     return (
       <div className="max-w-sm mx-auto mt-16 space-y-4">
-        <h1 className="text-xl font-semibold">Sign in</h1>
+        <h1 className="text-xl font-semibold">
+          {mode === "reset" ? "Check your email" : "Sign in"}
+        </h1>
         <div className="bg-green-50 border border-green-200 text-green-800 rounded-lg p-3 text-sm">
-          Check <span className="font-medium">{email}</span> for a sign-in link.
+          {mode === "reset" ? (
+            <>
+              If an account exists for <span className="font-medium">{email}</span>,
+              we&apos;ve sent a link to reset your password. Open it in this
+              browser.
+            </>
+          ) : (
+            <>
+              Check <span className="font-medium">{email}</span> for a sign-in
+              link.
+            </>
+          )}
         </div>
       </div>
     );
@@ -172,17 +232,59 @@ export default function LoginForm() {
             {errMsg && <p className="text-sm text-red-600">{errMsg}</p>}
           </form>
           <button
+            type="button"
+            onClick={() => switchMode("reset")}
+            className="text-sm text-brand-600 underline"
+          >
+            Forgot password?
+          </button>
+          <button
             onClick={() => switchMode("magic")}
             className="text-sm text-brand-600 underline"
           >
             Email me a sign-in link instead
           </button>
         </>
+      ) : mode === "reset" ? (
+        <>
+          <p className="text-sm text-slate-600">
+            Enter your account email and we&apos;ll send you a link to choose a
+            new password.
+          </p>
+          <form onSubmit={sendResetLink} className="space-y-3">
+            <input
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm"
+            />
+            <Turnstile ref={turnstileRef} onToken={setCaptchaToken} />
+            <button
+              type="submit"
+              disabled={
+                status === "working" || (turnstileEnabled && !captchaToken)
+              }
+              className="w-full bg-brand-600 text-white text-sm rounded-lg px-3 py-2 disabled:opacity-60"
+            >
+              {status === "working" ? "Sending..." : "Send reset link"}
+            </button>
+            {errMsg && <p className="text-sm text-red-600">{errMsg}</p>}
+          </form>
+          <button
+            onClick={() => switchMode("password")}
+            className="text-sm text-brand-600 underline"
+          >
+            Back to sign in
+          </button>
+        </>
       ) : (
         <>
           <p className="text-sm text-slate-600">
-            We&apos;ll email you a magic sign-in link. First time here, or
-            forgot your password? Use this.
+            We&apos;ll email you a magic sign-in link. First time here? Use
+            this.
           </p>
           <form onSubmit={sendMagicLink} className="space-y-3">
             <input
