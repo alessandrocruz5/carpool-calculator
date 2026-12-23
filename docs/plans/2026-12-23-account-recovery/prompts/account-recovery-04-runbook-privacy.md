@@ -3,7 +3,7 @@ type: prompt
 plan: "[[2026-12-23-account-recovery]]"
 id: 04
 unit: SABAY-63
-status: todo
+status: done
 model: haiku
 effort: low
 depends_on: [03]
@@ -100,7 +100,19 @@ account is then signed out. The response never says whether an account exists.
 
 Failures land on `/auth/error?error=<code>&flow=recovery`; the codes mean the
 same as in "Read the error code first" above.
+
+**Logs.** The user always sees "If an account exists…", so a reset that
+never went out shows up only on the server. Each request logs
+`password reset requested` with the `redirectTo` it asked for (never the
+address). A failed send logs `password reset send failed` (Supabase or
+SMTP down, or the address rejected at send time), and the project-wide
+email cap logs `password reset throttled upstream`; both are errors, and
+Sentry is the only place they surface. The per-user send cooldown logs
+`password reset throttled upstream` too, but only as a warning in the
+Vercel logs.
 ```
+
+(The **Logs** paragraph was added at build time from SABAY-62's Downstream note in TASKS.md. Keep each backticked log name on one line.)
 
 4. "## 2. Leaked-password protection" (lines ~247-258). Replace the intro paragraph, which currently reads:
    ```
@@ -154,6 +166,7 @@ grep -n "### Password reset emails" docs/ops/launch-config.md
 grep -n "type=recovery&next=/auth/reset-password" docs/ops/launch-config.md
 grep -n 'auth/confirm\*\*' docs/ops/launch-config.md                 # → the new checkbox + the 3 updated entries (~85, ~161, ~240)
 grep -n 'next=%2Fauth%2Freset-password' docs/ops/launch-config.md   # → the checkbox and Verify step 1
+grep -n 'password reset send failed' docs/ops/launch-config.md      # → the Logs paragraph
 grep -c "magic-link auth only" docs/ops/launch-config.md   # → 0
 grep -c '<site>/auth/confirm`' docs/ops/launch-config.md   # → 0 (every entry now ends in **)
 grep -n "password-reset" app/legal/privacy/page.tsx

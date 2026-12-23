@@ -1,7 +1,7 @@
 ---
 type: plan
 kind: feature
-status: audited
+status: done
 repo: carpool-calculator
 delivery: pr
 base: develop
@@ -190,6 +190,23 @@ Manual, on a preview or local build with a real account (R1, R2, R5):
 - SABAY-62: revert the PR (after SABAY-63). For in-flight links, 0-group users land signed in on `/onboarding`. Users with ≥ 1 group are sent to `next=/auth/reset-password`, which `resolvePostConfirmRedirect` honours (`:59-61`), so they hit a 404 but stay signed in. Either way they can set a password on `/account`. There's no schema or data change.
 - Dashboard: if the `token_hash` Reset Password template misbehaves, restore `{{ .ConfirmationURL }}`.
 
+## Outcome
+Shipped as v2.6.0 (2026-12-23), 2 PRs (#211, #212), 4 prompts, 0 retries.
+- **What shipped:** `POST /api/auth/password-reset` (enumeration-safe, 3/h per email) and `/auth/confirm` recovery routing with `flow=recovery` failures (R1, R2, R3, R4); `/auth/reset-password` with `updateUser` → `signOut({scope:"others"})` (R2, R4, R5); the "Forgot password?" mode, `?mode=reset` and recovery error copy (R1, R4); the runbook's "Password reset emails" section, the `<site>/auth/confirm**` Redirect URL glob, the §2 rewrite and the privacy policy line (R6).
+- **Deviations:**
+  - **AC change (SABAY-62, user-approved):** an upstream 5xx and send-time email rejections are masked as `{ok:true}` + `log.error`, not a 500, so an SMTP outage can't reveal which accounts exist. Only a status-less GoTrue error still returns 500.
+  - Prompt 04 gained a **Logs** paragraph (log line names; send failures surface only in Sentry) from SABAY-62's Downstream note.
+  - The plan stayed `audited` through SABAY-62; it was set to `in-progress` when SABAY-63 started.
+  - Gates: SABAY-62 CI + code-guardian (APPROVE WITH NITS); SABAY-63 CI only.
+- **Gotchas:**
+  - Local Playwright browsers are out of date, so the e2e smoke tests ran only in CI; locally the pages were checked with curl against `next start`.
+  - Users always see "sent", so a broken reset email is visible only in Sentry (`password reset send failed`, or `password reset throttled upstream` at error level).
+  - Supabase silently replaces a non-allowlisted `redirect_to` with the Site URL on the same host; only the full `redirect_to` shows it. Hence `<site>/auth/confirm**`.
+- **Still open (manual, after the main deploy):**
+  - Password and magic-link sign-in regression check, and end-to-end verification steps 1–6 on production.
+  - Supabase dashboard: the Reset Password `token_hash` template, the `<site>/auth/confirm**` Redirect URL, "Require current password when updating" off, minimum length ≤ 8 (`docs/ops/launch-config.md` → "Password reset emails").
+  - Unowned follow-up: server/edge Sentry has `sendDefaultPii: true` and no `scrubPII` `beforeSend`.
+
 ## Log
 - 2026-12-23: planned (approach A; stay signed in after reset; sign out other sessions, all chosen by the user)
 - 2026-12-23: audited, 9 fixes applied (1 BLOCK, 5 FIX, 3 NOTE); slug renamed password-recovery → account-recovery
@@ -199,3 +216,9 @@ Manual, on a preview or local build with a real account (R1, R2, R5):
 - 2026-12-23: 02 done (opus, 0 retries): /auth/reset-password page + smoke test. Local e2e not run (Playwright browsers outdated); verified against `next start` (200, no redirect, noindex) and CI e2e green.
 - 2026-12-23: SABAY-62 PR #211 green; gate: CI + code-guardian (user). code-guardian: APPROVE WITH NITS, 0 blockers. User applied should-fixes 1 (redact address, mask email_address_invalid/not_authorized), 2 (**AC change:** upstream 5xx masked as `{ok:true}` + log.error instead of 500, to keep an SMTP outage from revealing accounts), 4 + nits (claim-first and next routing tests, re-check session at submit, session-gone → no-session state, non-string email 400, log renamed `password reset requested`) in 6115d9f. Open: server/edge Sentry PII scrub (follow-up, out of scope).
 - 2026-12-23: SABAY-62 merged (PR #211, fc1ded7). Prompt 03's route contract updated to the merged behaviour.
+- 2026-12-23: SABAY-63 started on branch SABAY-63; rollback point ce88c7cdcd41a4f2dc4f7959e5162599f0f4361e. Plan status set to in-progress (missed on SABAY-62's first run). Prompt 04 amended with a **Logs** paragraph from SABAY-62's Downstream note (log lines + send failures surface only in Sentry). Pre-existing uncommitted `.claude/shared-context.md` change left untouched, not staged.
+- 2026-12-23: 03 done (sonnet, 0 retries): reset mode + `?mode=reset`, recovery copy on /auth/error, 2 smoke tests. lint/tsc/test (391)/build green; local Playwright can't launch (outdated browsers), so verified with curl against `next start` (recovery + plain error pages, `?mode=reset`, "Forgot password?"); CI runs e2e. Manual sign-in regression still owed by the user.
+- 2026-12-23: 04 done (haiku, 0 retries): runbook "Password reset emails" subsection (+ Logs paragraph), `<site>/auth/confirm**` in all 3 entries, §2 rewrite, SMTP list; privacy policy names password-reset emails, LAST_UPDATED December 23, 2026. All Done-when greps + lint/tsc green.
+- 2026-12-23: SABAY-63 committed 6d6ad52, pushed (one-off HTTPS via gh, user-approved; SSH key refused), PR #212 → develop. CI green: lint-and-typecheck, test, e2e (new smoke tests pass), Vercel preview; rls-integration skipped.
+- 2026-12-23: SABAY-63 gate: CI only (user). Awaiting merge; manual sign-in regression check (password + magic link) owed by the user before merge.
+- 2026-12-23: SABAY-63 merged (PR #212, 418e73a). Sprint 11 released as v2.6.0. Plan done.

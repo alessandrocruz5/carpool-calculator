@@ -6,6 +6,21 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [2.6.0] — 2026-12-23
+
+### Added
+- Password recovery: "Forgot password?" on the login page emails a reset link (CAPTCHA-protected, 3 per
+  hour per address, and the reply never reveals whether an account exists). The link opens a page where you
+  choose a new password; every other session of the account is then signed out. Expired, used or
+  wrong-browser reset links explain what happened and offer "Request a new reset link". (Sprint 11)
+- Ops runbook for password-reset emails (Supabase Reset Password template, `<site>/auth/confirm**`
+  Redirect URL, password settings, verify steps and log lines); the privacy policy names password-reset
+  emails. (Sprint 11)
+
+### Changed
+- Sign-in copy: a wrong password now points to "Forgot password?", and the magic-link option is no longer
+  the way to recover a forgotten password. (Sprint 11)
+
 ## [2.5.0] — 2026-12-22
 
 ### Added

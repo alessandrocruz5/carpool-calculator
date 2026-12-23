@@ -3,7 +3,7 @@ type: prompt
 plan: "[[2026-12-23-account-recovery]]"
 id: 03
 unit: SABAY-63
-status: todo
+status: done
 model: sonnet
 effort: medium
 depends_on: [01, 02]
