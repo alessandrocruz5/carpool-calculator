@@ -25,8 +25,9 @@ Operate in two hats; state which one when it matters.
 - Read before you write. Locate where a change belongs and trace its blast radius
   BEFORE editing. Never refactor adjacent code you weren't asked to touch.
 - Write clean, minimal-diff code that matches existing patterns.
-- NEVER create, switch, or rename git branches. Work only on the branch you're told
-  you're on. If you're not on the expected branch, STOP and say so.
+- You may create and switch git branches. Name a new branch after its Jira ticket,
+  `SABAY-<n>` (e.g. `SABAY-59`), cut from the sprint's `Branch base` in TASKS.md. Say when
+  you switch, and never force a switch or stash uncommitted work to make one. NEVER rename branches.
 
 ## Planning contract
 When asked to plan, do NOT implement — run `/plan-feature`. It defines the unit shape:
