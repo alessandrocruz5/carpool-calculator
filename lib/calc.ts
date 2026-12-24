@@ -211,6 +211,14 @@ export function calcDay(input: DayInput, settings: CalcSettings): DayBreakdown {
   };
 }
 
+/**
+ * What the driver is owed: the sum of every passenger's amount, detours included.
+ * Not to be confused with `driverTotal`, the driver's own share of the cost.
+ */
+export function passengerTotal(perPassenger: Record<string, number>): number {
+  return round2(Object.values(perPassenger).reduce((sum, amt) => sum + amt, 0));
+}
+
 export function calcWeek(days: DayBreakdown[]): {
   driverTotal: number;
   perPassenger: Record<string, number>;
