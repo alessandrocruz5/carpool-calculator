@@ -19,7 +19,7 @@ import { useToast } from "@/components/Toast";
 import { useIsDriver } from "@/lib/auth/useIsDriver";
 import { DriverSelect } from "@/components/DriverSelect";
 import { rollingMileage, resolveEffectiveMileage } from "@/lib/mileage";
-import { calcDay } from "@/lib/calc";
+import { calcDay, passengerTotal } from "@/lib/calc";
 import { daysSince } from "@/lib/week";
 import { retroWindow } from "@/lib/retro";
 
@@ -320,7 +320,7 @@ export default function TodayHome() {
         <dl className="text-sm space-y-1">
           <div className="flex justify-between">
             <dt className="text-slate-500">Driver collects</dt>
-            <dd className="font-medium"><PHP value={day.driverTotal} /></dd>
+            <dd className="font-medium"><PHP value={passengerTotal(day.perPassenger)} /></dd>
           </div>
           {Object.entries(day.perPassenger).map(([id, amt]) => {
             const p = passengers.find((x) => x.id === id);
@@ -331,6 +331,10 @@ export default function TodayHome() {
               </div>
             );
           })}
+          <div className="flex justify-between">
+            <dt className="text-slate-500">Driver share</dt>
+            <dd className="font-medium"><PHP value={day.driverTotal} /></dd>
+          </div>
         </dl>
       </section>
     </div>
